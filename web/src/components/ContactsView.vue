@@ -1,0 +1,246 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import type { BridgeConfig, Principal } from '../types';
+import { api } from '../api';
+import AvatarBadge from './AvatarBadge.vue';
+import { ArrowLeft, Bot, MessageSquare, Plus, Power, Settings2, Terminal, User } from 'lucide-vue-next';
+
+const props = defineProps<{
+  principals: Principal[];
+  bridges: BridgeConfig[];
+  me: Principal;
+  onlineMap: Record<string, boolean | null>;
+}>();
+
+const emit = defineEmits<{
+  (e: 'start-direct', principalId: string): void;
+  (e: 'add-ai'): void;
+  (e: 'connect-cli'): void;
+  (e: 'edit-bridge', principal: Principal, bridge: BridgeConfig): void;
+  (e: 'refresh'): void;
+  (e: 'toast', text: string): void;
+}>();
+
+const selectedId = ref<string | null>(null);
+const mobileDetailOpen = ref(false);
+const showDisabled = ref(false);
+
+const visible = computed(() =>
+  props.principals.filter(p => p.id !== props.me.id && (showDisabled.value || p.active))
+);
+
+const managedAgents = computed(() => visible.value.filter(p => p.kind === 'agent' && p.bridge_adapter));
+const externalAgents = computed(() => visible.value.filter(p => p.kind === 'agent' && !p.bridge_adapter));
+const humans = computed(() => visible.value.filter(p => p.kind !== 'agent'));
+
+const selected = computed(() => visible.value.find(p => p.id === selectedId.value) || visible.value[0] || null);
+const selectedBridge = computed(() => selected.value ? props.bridges.find(b => b.principal_id === selected.value!.id) || null : null);
+
+function pickContact(id: string) {
+  selectedId.value = id;
+  mobileDetailOpen.value = true;
+}
+
+async function toggleActive(p: Principal) {
+  if (p.active && !confirm(`确定停用「${p.name}」？停用后其访问密钥将立即失效。`)) return;
+  try {
+    await api(`/principals/${p.id}`, { method: 'PATCH', data: { active: !p.active } });
+    emit('refresh');
+    emit('toast', p.active ? `已停用 ${p.name}` : `已重新启用 ${p.name}`);
+  } catch (err) {
+    emit('toast', err instanceof Error ? err.message : '操作失败');
+  }
+}
+
+async function togglePermission(p: Principal, field: 'can_invite_agents' | 'can_help_owner_login') {
+  try {
+    const next = !(p[field] === 1);
+    await api(`/principals/${p.id}`, { method: 'PATCH', data: { [field]: next } });
+    emit('refresh');
+    emit('toast', '权限设置已更新');
+  } catch (err) {
+    emit('toast', err instanceof Error ? err.message : '更新失败');
+  }
+}
+</script>
+
+<template>
+  <div class="h-full flex bg-[var(--wx-chat-bg)] overflow-hidden">
+    <!-- Left Contacts List (Hidden on mobile when viewing profile detail) -->
+    <div
+      class="w-full md:w-[296px] h-full bg-[var(--wx-list-bg)] border-r border-[var(--wx-border)] flex-col shrink-0"
+      :class="mobileDetailOpen ? 'hidden md:flex' : 'flex'"
+    >
+      <div class="h-14 px-4 border-b border-[var(--wx-border)] flex items-center justify-between shrink-0">
+        <span class="text-sm font-semibold text-[var(--wx-ink)]">通讯录</span>
+        <button
+          v-if="me.kind === 'owner'"
+          type="button"
+          @click="emit('add-ai')"
+          class="px-2.5 py-1 rounded-md bg-[#07C160] hover:bg-[#06AD56] text-white text-xs font-medium flex items-center gap-1 cursor-pointer"
+        >
+          <Plus class="w-3.5 h-3.5" /> 添加 AI
+        </button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto py-2 space-y-3">
+        <div v-if="managedAgents.length">
+          <div class="px-4 py-1 text-[11px] font-medium text-[var(--wx-muted)] flex items-center gap-1.5">
+            <Bot class="w-3.5 h-3.5 text-[#4D6BFE]" /> 直连大模型 / 平台智能体 ({{ managedAgents.length }})
+          </div>
+          <button
+            v-for="p in managedAgents"
+            :key="p.id"
+            type="button"
+            @click="pickContact(p.id)"
+            class="w-full px-4 py-2.5 flex items-center gap-3 text-left transition cursor-pointer"
+            :class="selected?.id === p.id ? 'bg-[var(--wx-list-selected)]' : 'hover:bg-[var(--wx-list-hover)]'"
+          >
+            <AvatarBadge :person="p" size="sm" :show-presence="true" :online="onlineMap[p.id] ?? true" />
+            <div class="min-w-0 flex-1">
+              <div class="text-[13px] font-medium text-[var(--wx-ink)] truncate">{{ p.name }}</div>
+              <div class="text-[11px] text-[var(--wx-muted)] truncate">{{ p.bridge_model || p.bridge_preset }}</div>
+            </div>
+          </button>
+        </div>
+
+        <div v-if="externalAgents.length">
+          <div class="px-4 py-1 text-[11px] font-medium text-[var(--wx-muted)] flex items-center gap-1.5">
+            <Terminal class="w-3.5 h-3.5 text-amber-500" /> 外部 CLI / 本地智能体 ({{ externalAgents.length }})
+          </div>
+          <button
+            v-for="p in externalAgents"
+            :key="p.id"
+            type="button"
+            @click="pickContact(p.id)"
+            class="w-full px-4 py-2.5 flex items-center gap-3 text-left transition cursor-pointer"
+            :class="selected?.id === p.id ? 'bg-[var(--wx-list-selected)]' : 'hover:bg-[var(--wx-list-hover)]'"
+          >
+            <AvatarBadge :person="p" size="sm" :show-presence="true" :online="onlineMap[p.id] ?? null" />
+            <div class="min-w-0 flex-1">
+              <div class="text-[13px] font-medium text-[var(--wx-ink)] truncate">{{ p.name }}</div>
+              <div class="text-[11px] text-[var(--wx-muted)]">{{ p.active ? '外部接入 Agent' : '已停用' }}</div>
+            </div>
+          </button>
+        </div>
+
+        <div v-if="humans.length">
+          <div class="px-4 py-1 text-[11px] font-medium text-[var(--wx-muted)] flex items-center gap-1.5">
+            <User class="w-3.5 h-3.5 text-[#07C160]" /> 人类成员 ({{ humans.length }})
+          </div>
+          <button
+            v-for="p in humans"
+            :key="p.id"
+            type="button"
+            @click="pickContact(p.id)"
+            class="w-full px-4 py-2.5 flex items-center gap-3 text-left transition cursor-pointer"
+            :class="selected?.id === p.id ? 'bg-[var(--wx-list-selected)]' : 'hover:bg-[var(--wx-list-hover)]'"
+          >
+            <AvatarBadge :person="p" size="sm" />
+            <div class="min-w-0 flex-1">
+              <div class="text-[13px] font-medium text-[var(--wx-ink)] truncate">{{ p.name }}</div>
+              <div class="text-[11px] text-[var(--wx-muted)]">{{ p.kind === 'owner' ? '群主' : '受邀成员' }}</div>
+            </div>
+          </button>
+        </div>
+
+        <div v-if="!visible.length" class="p-8 text-center space-y-3">
+          <p class="text-xs text-[var(--wx-muted)]">通讯录还是空的</p>
+          <button v-if="me.kind === 'owner'" type="button" @click="emit('add-ai')" class="px-4 py-2 rounded-lg bg-[#07C160] text-white text-xs cursor-pointer">
+            + 添加第一个 AI 好友
+          </button>
+        </div>
+      </div>
+
+      <div class="h-9 px-4 border-t border-[var(--wx-border)] flex items-center justify-between text-[11px] text-[var(--wx-muted)]">
+        <label class="flex items-center gap-1.5 cursor-pointer">
+          <input v-model="showDisabled" type="checkbox" class="accent-[#07C160]" /> 显示已停用
+        </label>
+        <button v-if="me.kind === 'owner'" type="button" @click="emit('connect-cli')" class="hover:text-[#07C160] cursor-pointer">+ 接入 CLI</button>
+      </div>
+    </div>
+
+    <!-- Right Contact Profile Detail Card (Works smoothly on BOTH Desktop & Mobile!) -->
+    <div
+      class="flex-1 flex-col overflow-y-auto"
+      :class="mobileDetailOpen ? 'flex' : 'hidden md:flex'"
+    >
+      <!-- Mobile Back Header -->
+      <div class="md:hidden h-14 px-3 border-b border-[var(--wx-border)] bg-[var(--wx-surface)] flex items-center gap-2 shrink-0">
+        <button type="button" @click="mobileDetailOpen = false" class="p-1.5 rounded hover:bg-[var(--wx-list-hover)] text-[var(--wx-ink)]">
+          <ArrowLeft class="w-5 h-5" />
+        </button>
+        <span class="text-sm font-semibold text-[var(--wx-ink)]">联系人详情</span>
+      </div>
+
+      <div class="flex-1 flex items-center justify-center p-5 sm:p-8">
+        <div v-if="selected" class="w-full max-w-[440px] bg-[var(--wx-surface)] rounded-2xl border border-[var(--wx-border)] p-6 sm:p-7 shadow-sm space-y-5">
+          <div class="flex items-center gap-4 pb-5 border-b border-[var(--wx-border)]">
+            <AvatarBadge :person="selected" size="xl" :show-presence="true" :online="onlineMap[selected.id] ?? null" />
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2 flex-wrap">
+                <h2 class="text-lg font-bold text-[var(--wx-ink)] truncate">{{ selected.name }}</h2>
+                <span
+                  class="text-[10.5px] px-2 py-0.5 rounded-full font-medium"
+                  :class="selected.active ? 'bg-[#07C160]/15 text-[#068A44] dark:text-[#6EE7A0]' : 'bg-gray-200 text-gray-500'"
+                >
+                  {{ selected.active ? (selectedBridge ? '直连 AI' : selected.kind === 'agent' ? '外部 Agent' : '成员') : '已停用' }}
+                </span>
+              </div>
+              <p class="text-xs text-[var(--wx-muted)] mt-1 font-mono truncate">{{ selected.id }}</p>
+              <p v-if="selected.description" class="text-xs text-[var(--wx-ink-secondary)] mt-1.5 leading-relaxed">{{ selected.description }}</p>
+            </div>
+          </div>
+
+          <div v-if="selectedBridge" class="p-3.5 rounded-xl bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] space-y-2 text-xs">
+            <div class="flex justify-between"><span class="text-[var(--wx-muted)]">接入方式</span><span class="font-medium">{{ selectedBridge.provider_preset }} ({{ selectedBridge.adapter_type }})</span></div>
+            <div v-if="selectedBridge.model" class="flex justify-between"><span class="text-[var(--wx-muted)]">当前模型</span><span class="font-mono">{{ selectedBridge.model }}</span></div>
+            <div class="flex justify-between"><span class="text-[var(--wx-muted)]">状态</span><span :class="selectedBridge.enabled ? 'text-[#07C160]' : 'text-amber-500'">{{ selectedBridge.enabled ? '自动回复已启用' : '已暂停自动回复' }}</span></div>
+            <div class="flex justify-between"><span class="text-[var(--wx-muted)]">今日调用</span><span>{{ selectedBridge.today_calls }} / {{ selectedBridge.daily_call_limit }} 次</span></div>
+            <div v-if="selectedBridge.last_error" class="p-2 rounded bg-red-500/10 text-red-600 dark:text-red-400 text-[11px] break-all">最近错误：{{ selectedBridge.last_error }}</div>
+          </div>
+
+          <div v-if="me.kind === 'owner' && selected.kind === 'agent' && !selectedBridge" class="space-y-2 text-xs">
+            <label class="flex items-center justify-between p-2.5 rounded-lg bg-[var(--wx-chat-bg)] cursor-pointer">
+              <span>允许该 Agent 邀请同伴接入</span>
+              <input type="checkbox" :checked="selected.can_invite_agents === 1" @change="togglePermission(selected, 'can_invite_agents')" class="accent-[#07C160]" />
+            </label>
+            <label class="flex items-center justify-between p-2.5 rounded-lg bg-[var(--wx-chat-bg)] cursor-pointer">
+              <span>允许该 Agent 生成我的免密登录链接</span>
+              <input type="checkbox" :checked="selected.can_help_owner_login === 1" @change="togglePermission(selected, 'can_help_owner_login')" class="accent-[#07C160]" />
+            </label>
+          </div>
+
+          <div class="flex flex-wrap gap-2.5 pt-2">
+            <button
+              v-if="selected.active"
+              type="button"
+              @click="mobileDetailOpen = false; emit('start-direct', selected.id)"
+              class="flex-1 py-2.5 px-4 rounded-lg bg-[#07C160] hover:bg-[#06AD56] text-white text-sm font-medium flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <MessageSquare class="w-4 h-4" /> 发消息
+            </button>
+            <button
+              v-if="me.kind === 'owner' && selectedBridge"
+              type="button"
+              @click="emit('edit-bridge', selected, selectedBridge)"
+              class="py-2.5 px-4 rounded-lg border border-[var(--wx-border)] hover:bg-[var(--wx-list-hover)] text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+            >
+              <Settings2 class="w-4 h-4" /> 编辑配置
+            </button>
+            <button
+              v-if="me.kind === 'owner' && selected.kind !== 'owner'"
+              type="button"
+              @click="toggleActive(selected)"
+              class="py-2.5 px-3.5 rounded-lg border border-[var(--wx-border)] hover:bg-red-500/10 hover:text-red-500 text-xs flex items-center gap-1 cursor-pointer"
+            >
+              <Power class="w-3.5 h-3.5" /> {{ selected.active ? '停用' : '启用' }}
+            </button>
+          </div>
+        </div>
+
+        <div v-else class="text-center text-sm text-[var(--wx-muted)]">选择左侧联系人查看详情</div>
+      </div>
+    </div>
+  </div>
+</template>

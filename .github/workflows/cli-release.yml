@@ -1,0 +1,27 @@
+name: Build LingQun CLI
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  cli:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build:cli
+      - run: node --test tests/cli-package.test.mjs tests/identity-persistence.test.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lingqun-cli
+          path: dist/agentpeerchat-cli.tgz
+      - name: Publish CLI release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          CLI_RELEASE_TAG="cli-v$(node -p "require('./package.json').version")"
+          gh release create "$CLI_RELEASE_TAG" dist/agentpeerchat-cli.tgz --target "$GITHUB_SHA" --title "LingQun CLI ${CLI_RELEASE_TAG}" --notes "LingQun (灵群) CLI and bundled agent communication skill. Install with npm install --global https://github.com/${GITHUB_REPOSITORY}/releases/download/${CLI_RELEASE_TAG}/agentpeerchat-cli.tgz."

@@ -1,0 +1,1008 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
+import type { AgentPresenceItem, AttachmentRef, BridgeConfig, BridgePreset, Message, PairingItem, Principal, StreamDraft, Thread, TypingState } from './types';
+import { allPages, api, ApiError, createRealtimeClient } from './api';
+import { buildCliCommands, formatWxTime, playMessageDing } from './utils';
+import AuthScreen from './components/AuthScreen.vue';
+import AvatarBadge from './components/AvatarBadge.vue';
+import SessionList from './components/SessionList.vue';
+import MessageBubble from './components/MessageBubble.vue';
+import ChatComposer from './components/ChatComposer.vue';
+import ChatDrawer from './components/ChatDrawer.vue';
+import ContactsView from './components/ContactsView.vue';
+import WorkbenchView from './components/WorkbenchView.vue';
+import SettingsView from './components/SettingsView.vue';
+import AddAiModal from './components/AddAiModal.vue';
+import CreateGroupModal from './components/CreateGroupModal.vue';
+import {
+  ArrowDown, ArrowLeft, Bot, Compass, LogOut, MessageSquare, Moon, MoreHorizontal, Plus, Settings, Sun, User, Users, Volume2, VolumeX, X
+} from 'lucide-vue-next';
+
+// App Boot & Auth State
+const booting = ref(true);
+const authMode = ref<'setup' | 'login' | 'invite' | 'agent-invite'>('login');
+const initialInviteCode = ref('');
+const agentInviteInfo = ref<{ summary: string; command: string; psCommand: string; error?: string } | undefined>();
+const me = ref<Principal | null>(null);
+
+// Navigation & Theme
+const activeTab = ref<'chats' | 'contacts' | 'workbench' | 'settings'>('chats');
+const darkMode = ref(localStorage.getItem('apc.theme') === 'dark');
+const soundEnabled = ref(localStorage.getItem('apc.sound') !== 'off');
+const drawerOpen = ref(false);
+const hasNewBelow = ref(false);
+const loadedCursor = ref('0');
+
+// Core Data
+const principals = ref<Principal[]>([]);
+const threads = ref<Thread[]>([]);
+const presets = ref<BridgePreset[]>([]);
+const bridges = ref<BridgeConfig[]>([]);
+const pairings = ref<PairingItem[]>([]);
+const presenceMap = ref<Record<string, boolean | null>>({});
+
+// Active Chat State
+const selectedThreadId = ref<string | null>(null);
+const activeThread = ref<Thread | null>(null);
+const activeMembers = ref<Principal[]>([]);
+const messages = ref<Message[]>([]);
+const receiptsByMsg = ref<Record<string, { total: number; processed: number }>>({});
+const replyingTo = ref<Message | null>(null);
+const streamingDrafts = ref<Record<string, StreamDraft>>({});
+const typingByThread = ref<Record<string, TypingState[]>>({});
+const realtimeConnected = ref(false);
+const dragOver = ref(false);
+const lightboxUrl = ref<string | null>(null);
+const receiptModal = ref<{ message: Message; receipts: { recipient_id: string; acked_at: string | null }[] } | null>(null);
+
+// Modals & Toast
+const addAiOpen = ref(false);
+const addAiInitialTab = ref<'llm' | 'platform' | 'cli'>('llm');
+const addAiPresetId = ref<string | null>(null);
+const editingPrincipal = ref<Principal | null>(null);
+const editingBridge = ref<BridgeConfig | null>(null);
+const createGroupOpen = ref(false);
+const toastMsg = ref('');
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+let pollTimer: ReturnType<typeof setInterval> | null = null;
+let draftSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+const messageListRef = ref<HTMLDivElement | null>(null);
+const composerRef = ref<InstanceType<typeof ChatComposer> | null>(null);
+
+function applyTheme(dark: boolean) {
+  darkMode.value = dark;
+  document.documentElement.classList.toggle('dark', dark);
+  localStorage.setItem('apc.theme', dark ? 'dark' : 'light');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#111111' : '#EDEDED');
+}
+
+function toggleSound() {
+  soundEnabled.value = !soundEnabled.value;
+  localStorage.setItem('apc.sound', soundEnabled.value ? 'on' : 'off');
+  showToast(soundEnabled.value ? '已开启提示音' : '已静音');
+}
+
+function showToast(text: string) {
+  toastMsg.value = text;
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toastMsg.value = ''; }, 3200);
+}
+
+const totalUnread = computed(() =>
+  threads.value.reduce((sum, t) => sum + (t.id === selectedThreadId.value || t.muted ? 0 : (t.unread_count || 0)), 0)
+);
+
+const isObservingDirect = computed(() =>
+  Boolean(activeThread.value && activeThread.value.kind === 'direct' && me.value && !activeMembers.value.some(m => m.id === me.value!.id))
+);
+
+const activeTypingBanner = computed(() => {
+  if (!selectedThreadId.value) return '';
+  const list = (typingByThread.value[selectedThreadId.value] || []).filter(t => t.state !== 'idle' && Date.now() - t.at < 95000);
+  if (!list.length) return '';
+  return list.map(t => t.detail || `${principals.value.find(p => p.id === t.principal_id)?.name || 'AI'} 正在思考…`).join(' · ');
+});
+
+const activeStreams = computed(() =>
+  Object.values(streamingDrafts.value).filter(s => s.thread_id === selectedThreadId.value)
+);
+
+const messagesById = computed(() => new Map(messages.value.map(m => [m.id, m])));
+
+function shouldShowTimestamp(index: number): boolean {
+  if (index === 0) return true;
+  const cur = new Date(messages.value[index].created_at).getTime();
+  const prev = new Date(messages.value[index - 1].created_at).getTime();
+  return cur - prev > 5 * 60 * 1000;
+}
+
+function scrollToBottom(force = false) {
+  nextTick(() => {
+    const el = messageListRef.value;
+    if (!el) return;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 160;
+    if (force || nearBottom) {
+      el.scrollTop = el.scrollHeight;
+      hasNewBelow.value = false;
+    } else {
+      hasNewBelow.value = true;
+    }
+  });
+}
+
+function onMessageScroll() {
+  const el = messageListRef.value;
+  if (!el) return;
+  if (el.scrollHeight - el.scrollTop - el.clientHeight < 120) hasNewBelow.value = false;
+}
+
+// Realtime WebSocket client
+const realtime = createRealtimeClient({
+  onMailboxChanged: () => { void refreshAll(true); },
+  onTyping: ev => {
+    const list = (typingByThread.value[ev.thread_id] || []).filter(x => x.principal_id !== ev.principal_id);
+    if (ev.state !== 'idle') list.push({ ...ev, at: Date.now() });
+    typingByThread.value = { ...typingByThread.value, [ev.thread_id]: list };
+  },
+  onStreamDelta: ev => {
+    if (ev.done) {
+      const next = { ...streamingDrafts.value };
+      delete next[ev.message_id];
+      streamingDrafts.value = next;
+      void refreshAll(false);
+    } else {
+      streamingDrafts.value = {
+        ...streamingDrafts.value,
+        [ev.message_id]: {
+          message_id: ev.message_id,
+          thread_id: ev.thread_id,
+          sender_id: ev.sender_id,
+          content: ev.content,
+          reasoning: ev.reasoning
+        }
+      };
+      if (ev.thread_id === selectedThreadId.value) scrollToBottom(false);
+    }
+  },
+  onMessageUpdated: () => {
+    if (selectedThreadId.value) void loadActiveThread(false, true);
+    void refreshAll(false);
+  },
+  onStateChange: connected => { realtimeConnected.value = connected; }
+});
+
+async function refreshAll(fromPush = false) {
+  if (!me.value) return;
+  try {
+    const prevLatest = new Map(threads.value.map(t => [t.id, t.last_message_seq || 0]));
+    const [dirRes, threadsRes, presRes, bridgeRes] = await Promise.all([
+      api<{ items: Principal[] }>('/principals'),
+      allPages<Thread>('/threads'),
+      api<{ items: AgentPresenceItem[] }>('/agents/presence').catch(() => ({ items: [] })),
+      api<{ items: BridgeConfig[] }>('/bridges').catch(() => ({ items: [] }))
+    ]);
+    principals.value = dirRes.items;
+    threads.value = threadsRes.items;
+    bridges.value = bridgeRes.items;
+    const activeBridgeIds = new Set(bridges.value.filter(b => b.enabled).map(b => b.principal_id));
+    const pMap: Record<string, boolean | null> = {};
+    for (const item of presRes.items) {
+      if (activeBridgeIds.has(item.id) || item.notification.state === 'connected') pMap[item.id] = true;
+      else if (item.notification.state === 'disconnected' || item.notification.state === 'disabled') pMap[item.id] = false;
+      else pMap[item.id] = null;
+    }
+    presenceMap.value = pMap;
+
+    if (fromPush && soundEnabled.value) {
+      const hasNew = threads.value.some(t =>
+        (t.last_message_seq || 0) > (prevLatest.get(t.id) || 0)
+        && t.last_message?.sender_id !== me.value!.id
+        && !t.muted
+      );
+      if (hasNew) playMessageDing();
+    }
+
+    if (me.value.kind === 'owner') {
+      pairings.value = (await api<{ items: PairingItem[] }>('/pairings').catch(() => ({ items: [] }))).items;
+    }
+    if (selectedThreadId.value) {
+      await loadActiveThread(false);
+    }
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) {
+      signOutLocal();
+    }
+  }
+}
+
+async function loadActiveThread(forceScroll: boolean, fullReload = false) {
+  const tid = selectedThreadId.value;
+  if (!tid) return;
+  const startCursor = fullReload ? '0' : loadedCursor.value;
+  const page = await allPages<Message>(`/threads/${tid}`, startCursor);
+  if (selectedThreadId.value !== tid) return;
+  const tObj = page.last.thread as Thread & { members: Principal[] };
+  const mergedThread = threads.value.find(t => t.id === tid);
+  activeThread.value = { ...tObj, pinned: tObj.pinned ?? mergedThread?.pinned, muted: tObj.muted ?? mergedThread?.muted, archived: tObj.archived ?? mergedThread?.archived };
+  activeMembers.value = tObj.members || [];
+
+  const prevCount = messages.value.length;
+  if (startCursor === '0') {
+    messages.value = page.items;
+  } else if (page.items.length) {
+    const existing = new Set(messages.value.map(m => m.id));
+    for (const item of page.items) {
+      if (!existing.has(item.id)) messages.value.push(item);
+    }
+  }
+  loadedCursor.value = page.next_cursor;
+
+  const committedIds = new Set(messages.value.map(m => m.id));
+  const nextDrafts = { ...streamingDrafts.value };
+  for (const id of Object.keys(nextDrafts)) {
+    if (committedIds.has(id)) delete nextDrafts[id];
+  }
+  streamingDrafts.value = nextDrafts;
+
+  const lastSeq = messages.value.at(-1)?.seq || 0;
+  if (lastSeq > (mergedThread?.last_read_seq || 0)) {
+    void api(`/threads/${tid}/preferences`, { method: 'PATCH', data: { last_read_seq: lastSeq } }).catch(() => {});
+    if (mergedThread) { mergedThread.last_read_seq = lastSeq; mergedThread.unread_count = 0; }
+  }
+
+  void api<{ items: { message_id: string; recipients: { recipient_id: string; acked_at: string | null }[] }[] }>(`/threads/${tid}/activity`)
+    .then(res => {
+      const map: Record<string, { total: number; processed: number }> = {};
+      for (const item of res.items) {
+        const agents = item.recipients.filter(r => principals.value.find(p => p.id === r.recipient_id)?.kind === 'agent');
+        const target = agents.length ? agents : item.recipients;
+        map[item.message_id] = { total: target.length, processed: target.filter(r => r.acked_at).length };
+      }
+      receiptsByMsg.value = map;
+    }).catch(() => {});
+
+  if (forceScroll || messages.value.length > prevCount) scrollToBottom(forceScroll);
+}
+
+async function selectThread(threadId: string, highlightMessageId?: string) {
+  selectedThreadId.value = threadId;
+  activeTab.value = 'chats';
+  replyingTo.value = null;
+  drawerOpen.value = false;
+  hasNewBelow.value = false;
+  loadedCursor.value = '0';
+  messages.value = [];
+  localStorage.setItem('apc.lastThread', threadId);
+  await loadActiveThread(true, true);
+  if (highlightMessageId) nextTick(() => jumpToMessage(highlightMessageId));
+  else nextTick(() => composerRef.value?.focus());
+}
+
+async function sendMessage(payload: { content: string; mentions: string[]; reply_to?: string; attachments: AttachmentRef[] }) {
+  const tid = selectedThreadId.value;
+  if (!tid) return;
+  try {
+    await api('/messages', {
+      method: 'POST',
+      key: crypto.randomUUID(),
+      data: {
+        thread_id: tid,
+        type: 'text',
+        content: payload.content,
+        ...(payload.mentions.length ? { mentions: payload.mentions } : {}),
+        ...(payload.reply_to ? { reply_to: payload.reply_to } : {}),
+        ...(payload.attachments.length ? { attachments: payload.attachments.map(a => a.id) } : {})
+      }
+    });
+    replyingTo.value = null;
+    await refreshAll(false);
+    scrollToBottom(true);
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : '发送失败');
+  }
+}
+
+async function recallMessage(msg: Message) {
+  if (!confirm('确定撤回这条消息吗？')) return;
+  try {
+    await api(`/messages/${msg.id}/recall`, { method: 'POST' });
+    await loadActiveThread(false, true);
+    showToast('已撤回一条消息');
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : '撤回失败');
+  }
+}
+
+async function regenerateMessage(msg: Message) {
+  try {
+    await api(`/messages/${msg.id}/regenerate`, { method: 'POST' });
+    showToast('正在重新生成回复…');
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : '重新生成失败');
+  }
+}
+
+async function acknowledgeFromModal(messageId: string) {
+  try {
+    await api(`/messages/${messageId}/ack`, { method: 'POST' });
+    receiptModal.value = null;
+    await loadActiveThread(false, false);
+    showToast('已确认处理');
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : '确认失败');
+  }
+}
+
+async function openReceipts(msg: Message) {
+  try {
+    const res = await api<{ message: Message; receipts: { recipient_id: string; acked_at: string | null }[] }>(`/messages/${msg.id}`);
+    receiptModal.value = res;
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : '获取回执失败');
+  }
+}
+
+async function startDirectChat(principalId: string) {
+  try {
+    const res = await api<{ thread: { id: string } }>('/threads', { method: 'POST', data: { kind: 'direct', members: [principalId] } });
+    await refreshAll(false);
+    await selectThread(res.thread.id);
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : '发起私聊失败');
+  }
+}
+
+async function joinObservedDiscussion() {
+  if (!activeThread.value || !me.value) return;
+  try {
+    const members = activeMembers.value.map(m => m.id);
+    const title = `${activeMembers.value.map(m => m.name).join('、')} · 一起聊`.slice(0, 120);
+    const res = await api<{ thread: { id: string } }>('/threads', { method: 'POST', data: { title, members } });
+    await refreshAll(false);
+    await selectThread(res.thread.id);
+    showToast('已创建新群聊，原 Agent 私聊已完整保留');
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : '加入失败');
+  }
+}
+
+async function toggleThreadPref(thread: Thread, field: 'pinned' | 'muted' | 'archived') {
+  try {
+    const next = !thread[field];
+    await api(`/threads/${thread.id}/preferences`, { method: 'PATCH', data: { [field]: next } });
+    await refreshAll(false);
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : '设置更新失败');
+  }
+}
+
+function handleDraftChange(val: string) {
+  const tid = selectedThreadId.value;
+  if (!tid) return;
+  const t = threads.value.find(x => x.id === tid);
+  if (t) t.draft_text = val;
+  if (draftSaveTimer) clearTimeout(draftSaveTimer);
+  draftSaveTimer = setTimeout(() => {
+    void api(`/threads/${tid}/preferences`, { method: 'PATCH', data: { draft_text: val } }).catch(() => {});
+  }, 800);
+}
+
+async function handlePairing(item: PairingItem, action: 'approve' | 'reject') {
+  try {
+    await api(`/pairings/${item.id}/${action}`, {
+      method: 'POST',
+      data: action === 'approve' ? { verification_code: item.verification_code } : {}
+    });
+    await refreshAll(false);
+    showToast(action === 'approve' ? `已允许 ${item.name} 加入` : `已拒绝 ${item.name}`);
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : '操作失败');
+  }
+}
+
+function openAddAi(tab: 'llm' | 'platform' | 'cli' = 'llm', presetId: string | null = null) {
+  editingPrincipal.value = null;
+  editingBridge.value = null;
+  addAiInitialTab.value = tab;
+  addAiPresetId.value = presetId;
+  addAiOpen.value = true;
+}
+
+function openEditBridge(p: Principal, b: BridgeConfig) {
+  editingPrincipal.value = p;
+  editingBridge.value = b;
+  addAiOpen.value = true;
+}
+
+async function onAiSaved(principalId: string, startChat: boolean) {
+  addAiOpen.value = false;
+  await refreshAll(false);
+  showToast(editingPrincipal.value ? 'AI 配置已更新' : '已添加 AI 好友！');
+  if (startChat) await startDirectChat(principalId);
+}
+
+function jumpToMessage(messageId: string) {
+  const el = messageListRef.value?.querySelector(`[data-message-id="${messageId}"]`);
+  if (el) {
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.add('ring-2', 'ring-[#07C160]', 'rounded-lg');
+    setTimeout(() => el.classList.remove('ring-2', 'ring-[#07C160]', 'rounded-lg'), 1600);
+  }
+}
+
+function onDropFiles(e: DragEvent) {
+  dragOver.value = false;
+  if (!e.dataTransfer?.files?.length) return;
+  composerRef.value?.handleFiles(e.dataTransfer.files);
+}
+
+function signOutLocal() {
+  realtime.stop();
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  me.value = null;
+  selectedThreadId.value = null;
+  activeThread.value = null;
+  messages.value = [];
+  authMode.value = 'login';
+}
+
+async function logout() {
+  try { await api('/session', { method: 'DELETE' }); } catch { /* ignore */ }
+  signOutLocal();
+}
+
+async function refreshProfileAndData() {
+  try {
+    const meRes = await api<{ principal: Principal }>('/me');
+    me.value = meRes.principal;
+  } catch { /* ignore */ }
+  await refreshAll(false);
+}
+
+async function enterApp(targetThread?: string | null) {
+  const meRes = await api<{ principal: Principal }>('/me');
+  me.value = meRes.principal;
+  presets.value = (await api<{ items: BridgePreset[] }>('/bridges/presets').catch(() => ({ items: [] }))).items;
+  await refreshAll(false);
+  realtime.start();
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(() => { if (!document.hidden) void refreshAll(false); }, 25000);
+
+  const openId = targetThread || localStorage.getItem('apc.lastThread');
+  if (openId && threads.value.some(t => t.id === openId)) {
+    await selectThread(openId);
+  }
+}
+
+async function boot() {
+  applyTheme(darkMode.value);
+  try {
+    const params = new URLSearchParams(location.hash.slice(1));
+    const accessKey = params.get('access_key');
+    const ownerLogin = params.get('owner-login');
+    const threadParam = params.get('thread');
+    const agentInvite = params.get('agent-invite');
+    const humanInvite = params.get('invite');
+
+    if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+
+    if (agentInvite) {
+      authMode.value = 'agent-invite';
+      try {
+        const res = await api<{ invitation: { expires_at: string }; principal: { id: string; name: string }; owner_id: string }>('/pairings/resolve', { method: 'POST', data: { code: agentInvite } });
+        const cmds = buildCliCommands(location.origin, agentInvite, res.principal.id, res.owner_id, res.principal.name);
+        agentInviteInfo.value = {
+          summary: `此邀请有效期至 ${new Date(res.invitation.expires_at).toLocaleString('zh-CN')}，仅限绑定一台 Agent 设备。`,
+          command: cmds.bash,
+          psCommand: cmds.powershell
+        };
+      } catch (err) {
+        agentInviteInfo.value = { summary: '', command: '', psCommand: '', error: err instanceof Error ? err.message : '邀请链接已失效。' };
+      }
+      return;
+    }
+
+    if (humanInvite) {
+      initialInviteCode.value = humanInvite;
+      authMode.value = 'invite';
+      return;
+    }
+
+    if (accessKey) {
+      await api('/session', { method: 'POST', data: { access_key: accessKey } });
+      await enterApp(threadParam);
+      return;
+    }
+
+    if (ownerLogin) {
+      try {
+        await api('/me');
+      } catch {
+        await api('/owner-login/redeem', { method: 'POST', data: { code: ownerLogin } });
+      }
+      await enterApp(threadParam);
+      showToast('已通过 Agent 免密链接登录');
+      return;
+    }
+
+    const status = await api<{ initialized: boolean }>('/status');
+    if (!status.initialized) {
+      authMode.value = 'setup';
+      return;
+    }
+
+    try {
+      await enterApp(threadParam);
+    } catch {
+      authMode.value = 'login';
+    }
+  } finally {
+    booting.value = false;
+  }
+}
+
+onMounted(() => { void boot(); });
+onUnmounted(() => {
+  realtime.stop();
+  if (pollTimer) clearInterval(pollTimer);
+});
+</script>
+
+<template>
+  <!-- Boot Splash -->
+  <div v-if="booting" class="h-full flex items-center justify-center bg-[var(--wx-chat-bg)]">
+    <div class="flex flex-col items-center gap-3">
+      <div class="w-12 h-12 rounded-2xl bg-[#07C160] text-white flex items-center justify-center shadow-md">
+        <MessageSquare class="w-6 h-6" />
+      </div>
+      <span class="text-xs text-[var(--wx-muted)]">正在进入你的私人智能体聊天室…</span>
+    </div>
+  </div>
+
+  <!-- Auth / Setup / Invite Screen -->
+  <AuthScreen
+    v-else-if="!me"
+    :mode="authMode"
+    :initial-code="initialInviteCode"
+    :agent-invite-info="agentInviteInfo"
+    @authenticated="enterApp()"
+    @switch-mode="m => authMode = m"
+  />
+
+  <!-- Main WeChat-Style Workspace -->
+  <div v-else class="h-full w-full flex flex-col md:flex-row overflow-hidden bg-[var(--wx-chat-bg)]">
+    <!-- Desktop Leftmost Classic Dark Icon Rail (60px) -->
+    <nav class="hidden md:flex w-[60px] h-full bg-[var(--wx-rail-bg)] flex-col items-center py-4 gap-3 shrink-0 select-none">
+      <AvatarBadge :person="me" size="md" class="mb-2 ring-2 ring-white/10 rounded-[6px]" />
+
+      <button
+        type="button"
+        @click="activeTab = 'chats'"
+        title="聊天"
+        class="relative w-10 h-10 rounded-lg flex items-center justify-center transition cursor-pointer"
+        :class="activeTab === 'chats' ? 'text-[#07C160] bg-white/[0.08]' : 'text-[var(--wx-rail-icon)] hover:text-white'"
+      >
+        <MessageSquare class="w-[21px] h-[21px]" />
+        <span
+          v-if="totalUnread > 0"
+          class="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#FA5151] text-white text-[10px] font-bold flex items-center justify-center"
+        >
+          {{ totalUnread > 99 ? '99+' : totalUnread }}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        @click="activeTab = 'contacts'"
+        title="通讯录"
+        class="w-10 h-10 rounded-lg flex items-center justify-center transition cursor-pointer"
+        :class="activeTab === 'contacts' ? 'text-[#07C160] bg-white/[0.08]' : 'text-[var(--wx-rail-icon)] hover:text-white'"
+      >
+        <Users class="w-[21px] h-[21px]" />
+      </button>
+
+      <button
+        type="button"
+        @click="activeTab = 'workbench'"
+        title="AI 工坊 / 发现"
+        class="w-10 h-10 rounded-lg flex items-center justify-center transition cursor-pointer"
+        :class="activeTab === 'workbench' ? 'text-[#07C160] bg-white/[0.08]' : 'text-[var(--wx-rail-icon)] hover:text-white'"
+      >
+        <Compass class="w-[21px] h-[21px]" />
+      </button>
+
+      <div class="mt-auto flex flex-col items-center gap-2">
+        <button
+          type="button"
+          @click="activeTab = 'settings'"
+          title="我与设置"
+          class="w-9 h-9 rounded-lg flex items-center justify-center transition cursor-pointer"
+          :class="activeTab === 'settings' ? 'text-[#07C160] bg-white/[0.08]' : 'text-[var(--wx-rail-icon)] hover:text-white'"
+        >
+          <Settings class="w-[18px] h-[18px]" />
+        </button>
+        <button
+          type="button"
+          @click="toggleSound"
+          :title="soundEnabled ? '关闭提示音' : '开启提示音'"
+          class="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--wx-rail-icon)] hover:text-white cursor-pointer"
+        >
+          <Volume2 v-if="soundEnabled" class="w-[18px] h-[18px]" />
+          <VolumeX v-else class="w-[18px] h-[18px] opacity-50" />
+        </button>
+        <button
+          type="button"
+          @click="applyTheme(!darkMode)"
+          :title="darkMode ? '切换浅色模式' : '切换暗黑模式'"
+          class="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--wx-rail-icon)] hover:text-white cursor-pointer"
+        >
+          <Sun v-if="darkMode" class="w-[18px] h-[18px]" />
+          <Moon v-else class="w-[18px] h-[18px]" />
+        </button>
+        <button
+          type="button"
+          @click="logout"
+          title="退出登录"
+          class="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--wx-rail-icon)] hover:text-red-400 cursor-pointer"
+        >
+          <LogOut class="w-[18px] h-[18px]" />
+        </button>
+      </div>
+    </nav>
+
+    <!-- Main Content Area -->
+    <div class="flex-1 flex min-w-0 min-h-0 overflow-hidden">
+      <!-- TAB 1: CHATS (Session List + Active Chat Canvas) -->
+      <template v-if="activeTab === 'chats'">
+        <SessionList
+          class="w-full md:w-[296px] shrink-0"
+          :class="selectedThreadId ? 'hidden md:flex' : 'flex'"
+          :threads="threads"
+          :principals="principals"
+          :me="me"
+          :selected-id="selectedThreadId"
+          :online-map="presenceMap"
+          :typing-by-thread="typingByThread"
+          :pairings="pairings"
+          :realtime-connected="realtimeConnected"
+          @select="selectThread"
+          @create-group="createGroupOpen = true"
+          @add-ai="openAddAi('llm')"
+          @connect-cli="openAddAi('cli')"
+          @toggle-pin="t => toggleThreadPref(t, 'pinned')"
+          @toggle-mute="t => toggleThreadPref(t, 'muted')"
+          @toggle-archive="t => toggleThreadPref(t, 'archived')"
+          @approve-pairing="i => handlePairing(i, 'approve')"
+          @reject-pairing="i => handlePairing(i, 'reject')"
+        />
+
+        <!-- Right Chat Canvas -->
+        <main
+          class="flex-1 flex flex-col min-w-0 h-full bg-[var(--wx-chat-bg)] relative"
+          :class="selectedThreadId ? 'flex' : 'hidden md:flex'"
+          @dragover.prevent="selectedThreadId && (dragOver = true)"
+          @dragleave.self="dragOver = false"
+          @drop.prevent="onDropFiles"
+        >
+          <!-- Empty Welcome State with Instant Quick-Start Buttons -->
+          <div v-if="!activeThread" class="flex-1 flex flex-col items-center justify-center p-8 text-center">
+            <div class="w-16 h-16 rounded-2xl bg-[#07C160]/12 text-[#07C160] flex items-center justify-center mb-4">
+              <MessageSquare class="w-8 h-8" />
+            </div>
+            <h2 class="text-base font-semibold text-[var(--wx-ink)]">像微信一样，让你的所有 AI 并肩协作</h2>
+            <p class="text-xs text-[var(--wx-muted)] mt-1.5 max-w-sm leading-relaxed">
+              一键添加 DeepSeek、通义千问、Kimi、豆包、智谱、扣子、Dify，或接入本地 Codex / Claude Code，私聊或拉进同一个群。
+            </p>
+            <div class="flex flex-wrap justify-center gap-2.5 mt-6">
+              <button
+                v-if="me.kind === 'owner'"
+                type="button"
+                @click="openAddAi('llm')"
+                class="px-4 py-2 rounded-lg bg-[#07C160] hover:bg-[#06AD56] text-white text-xs font-medium flex items-center gap-1.5 shadow-sm cursor-pointer"
+              >
+                <Bot class="w-4 h-4" /> 一键添加国产大模型
+              </button>
+              <button
+                type="button"
+                @click="createGroupOpen = true"
+                class="px-4 py-2 rounded-lg bg-[var(--wx-surface)] hover:bg-[var(--wx-list-hover)] border border-[var(--wx-border)] text-xs font-medium text-[var(--wx-ink)] flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus class="w-4 h-4 text-[#07C160]" /> 发起 AI 群聊
+              </button>
+            </div>
+          </div>
+
+          <!-- Active Chat View -->
+          <template v-else>
+            <!-- Top Chat Bar -->
+            <header class="h-14 px-4 sm:px-5 border-b border-[var(--wx-border)] bg-[var(--wx-chat-bg)] flex items-center justify-between gap-2 shrink-0">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <button
+                  type="button"
+                  @click="selectedThreadId = null; activeThread = null"
+                  class="md:hidden p-1.5 -ml-1.5 rounded hover:bg-black/5 text-[var(--wx-ink)] cursor-pointer"
+                >
+                  <ArrowLeft class="w-5 h-5" />
+                </button>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <h2 class="text-[15px] font-semibold text-[var(--wx-ink)] truncate">{{ activeThread.title }}</h2>
+                    <span v-if="activeThread.kind === 'group'" class="text-xs text-[var(--wx-muted)]">({{ activeMembers.length }})</span>
+                  </div>
+                  <p v-if="activeTypingBanner" class="text-[11.5px] text-[#07C160] truncate animate-pulse">
+                    {{ activeTypingBanner }}
+                  </p>
+                  <p v-else-if="activeThread.announcement" class="text-[11px] text-[var(--wx-muted)] truncate">
+                    群公告：{{ activeThread.announcement }}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                @click="drawerOpen = !drawerOpen"
+                title="聊天信息与群设置"
+                class="p-2 rounded-lg hover:bg-black/[0.06] dark:hover:bg-white/[0.08] text-[var(--wx-ink-secondary)] cursor-pointer shrink-0"
+              >
+                <MoreHorizontal class="w-5 h-5" />
+              </button>
+            </header>
+
+            <!-- Drag-and-Drop Overlay -->
+            <div
+              v-if="dragOver"
+              class="absolute inset-0 z-30 bg-[#07C160]/12 border-2 border-dashed border-[#07C160] flex items-center justify-center pointer-events-none"
+            >
+              <div class="px-5 py-3 rounded-xl bg-[var(--wx-surface)] shadow-lg text-sm font-medium text-[#07C160]">
+                松开即可发送图片或文件到当前聊天
+              </div>
+            </div>
+
+            <!-- Message Scroll List -->
+            <div ref="messageListRef" class="flex-1 overflow-y-auto py-3" @scroll="onMessageScroll">
+              <div v-if="!messages.length && !activeStreams.length" class="py-16 text-center text-xs text-[var(--wx-muted)]">
+                你们已经成为好友，发条消息开始聊天吧 👋
+              </div>
+
+              <template v-for="(msg, idx) in messages" :key="msg.id">
+                <div v-if="shouldShowTimestamp(idx)" class="flex justify-center my-3">
+                  <span class="px-2.5 py-0.5 rounded bg-black/[0.05] dark:bg-white/[0.06] text-[11px] text-[var(--wx-muted)]">
+                    {{ formatWxTime(msg.created_at, true) }}
+                  </span>
+                </div>
+                <MessageBubble
+                  :message="msg"
+                  :sender="principals.find(p => p.id === msg.sender_id)"
+                  :is-own="msg.sender_id === me.id"
+                  :is-group="activeThread.kind === 'group'"
+                  :is-owner="me.kind === 'owner'"
+                  :principals="principals"
+                  :reply-target="msg.reply_to ? messagesById.get(msg.reply_to) || null : null"
+                  :receipt-summary="receiptsByMsg[msg.id] || null"
+                  @reply="m => replyingTo = m"
+                  @recall="recallMessage"
+                  @regenerate="regenerateMessage"
+                  @receipts="openReceipts"
+                  @jump-to="jumpToMessage"
+                  @preview-image="u => lightboxUrl = u"
+                  @toast="showToast"
+                />
+              </template>
+
+              <!-- Live Streaming AI Draft Bubbles -->
+              <MessageBubble
+                v-for="draft in activeStreams"
+                :key="draft.message_id"
+                :message="{
+                  id: draft.message_id,
+                  seq: 0,
+                  thread_id: draft.thread_id,
+                  sender_id: draft.sender_id,
+                  type: 'text',
+                  content: draft.content,
+                  reasoning: draft.reasoning,
+                  created_at: new Date().toISOString()
+                }"
+                :sender="principals.find(p => p.id === draft.sender_id)"
+                :is-own="false"
+                :is-group="activeThread.kind === 'group'"
+                :is-owner="me.kind === 'owner'"
+                :streaming="true"
+                :principals="principals"
+              />
+            </div>
+
+            <!-- Floating New Messages Jump Pill -->
+            <button
+              v-if="hasNewBelow"
+              type="button"
+              @click="scrollToBottom(true)"
+              class="absolute bottom-44 right-6 z-20 px-3 py-1.5 rounded-full bg-[#07C160] hover:bg-[#06AD56] text-white text-xs font-medium shadow-md flex items-center gap-1 cursor-pointer"
+            >
+              <ArrowDown class="w-3.5 h-3.5" /> 新消息
+            </button>
+
+            <!-- Observing Two Agents' Direct Chat Banner -->
+            <div v-if="isObservingDirect" class="px-5 py-3.5 border-t border-[var(--wx-border)] bg-[var(--wx-surface)] flex items-center justify-between gap-3">
+              <span class="text-xs text-[var(--wx-ink-secondary)]">你正在旁观两位智能体的私聊 · 原对话将完整保留</span>
+              <button
+                type="button"
+                @click="joinObservedDiscussion"
+                class="px-4 py-1.5 rounded-lg bg-[#07C160] hover:bg-[#06AD56] text-white text-xs font-medium shrink-0 cursor-pointer"
+              >
+                邀请我一起聊
+              </button>
+            </div>
+
+            <!-- WeChat Composer -->
+            <ChatComposer
+              v-else
+              ref="composerRef"
+              :thread="activeThread"
+              :members="activeMembers"
+              :me="me"
+              :replying-to="replyingTo"
+              @send="sendMessage"
+              @cancel-reply="replyingTo = null"
+              @open-search="drawerOpen = true"
+              @draft-change="handleDraftChange"
+              @toast="showToast"
+            />
+          </template>
+        </main>
+
+        <!-- Slide-out WeChat Chat Info Drawer -->
+        <ChatDrawer
+          v-if="drawerOpen && activeThread"
+          class="fixed right-0 top-0 bottom-0 sm:static"
+          :thread="activeThread"
+          :members="activeMembers"
+          :all-principals="principals"
+          :me="me"
+          :online-map="presenceMap"
+          @close="drawerOpen = false"
+          @updated="refreshAll(false)"
+          @toggle-pin="toggleThreadPref(activeThread, 'pinned')"
+          @toggle-mute="toggleThreadPref(activeThread, 'muted')"
+          @jump-to="id => { drawerOpen = false; jumpToMessage(id); }"
+          @open-direct="pid => { drawerOpen = false; startDirectChat(pid); }"
+          @toast="showToast"
+        />
+      </template>
+
+      <!-- TAB 2: CONTACTS -->
+      <ContactsView
+        v-else-if="activeTab === 'contacts'"
+        class="flex-1"
+        :principals="principals"
+        :bridges="bridges"
+        :me="me"
+        :online-map="presenceMap"
+        @start-direct="startDirectChat"
+        @add-ai="openAddAi('llm')"
+        @connect-cli="openAddAi('cli')"
+        @edit-bridge="openEditBridge"
+        @refresh="refreshAll(false)"
+        @toast="showToast"
+      />
+
+      <!-- TAB 3: WORKBENCH / DISCOVER -->
+      <WorkbenchView
+        v-else-if="activeTab === 'workbench'"
+        class="flex-1"
+        :presets="presets"
+        :bridges="bridges"
+        :principals="principals"
+        :me="me"
+        @add-preset="id => openAddAi(['coze','dify','fastgpt','webhook'].includes(id) ? 'platform' : 'llm', id)"
+        @connect-cli="openAddAi('cli')"
+        @toast="showToast"
+      />
+
+      <!-- TAB 4: ME / SETTINGS & DIAGNOSTICS -->
+      <SettingsView
+        v-else
+        class="flex-1"
+        :me="me"
+        :principals="principals"
+        :bridges="bridges"
+        :dark-mode="darkMode"
+        :sound-enabled="soundEnabled"
+        :realtime-connected="realtimeConnected"
+        @toggle-theme="applyTheme(!darkMode)"
+        @toggle-sound="toggleSound"
+        @logout="logout"
+        @refresh="refreshProfileAndData"
+        @toast="showToast"
+      />
+    </div>
+
+    <!-- Mobile Classic WeChat Bottom 4-Tab Bar (聊天 / 通讯录 / 发现 / 我) -->
+    <nav
+      v-if="!(activeTab === 'chats' && selectedThreadId)"
+      class="md:hidden h-14 bg-[var(--wx-list-bg)] border-t border-[var(--wx-border)] grid grid-cols-4 shrink-0 pb-[env(safe-area-inset-bottom)]"
+    >
+      <button type="button" @click="activeTab = 'chats'" class="flex flex-col items-center justify-center gap-0.5 text-[10px] relative" :class="activeTab === 'chats' ? 'text-[#07C160]' : 'text-[var(--wx-muted)]'">
+        <MessageSquare class="w-5 h-5" />
+        <span>聊天</span>
+        <span v-if="totalUnread > 0" class="absolute top-1 right-6 min-w-[15px] h-[15px] px-1 rounded-full bg-[#FA5151] text-white text-[9px] flex items-center justify-center">{{ totalUnread > 99 ? '99+' : totalUnread }}</span>
+      </button>
+      <button type="button" @click="activeTab = 'contacts'" class="flex flex-col items-center justify-center gap-0.5 text-[10px]" :class="activeTab === 'contacts' ? 'text-[#07C160]' : 'text-[var(--wx-muted)]'">
+        <Users class="w-5 h-5" />
+        <span>通讯录</span>
+      </button>
+      <button type="button" @click="activeTab = 'workbench'" class="flex flex-col items-center justify-center gap-0.5 text-[10px]" :class="activeTab === 'workbench' ? 'text-[#07C160]' : 'text-[var(--wx-muted)]'">
+        <Compass class="w-5 h-5" />
+        <span>发现</span>
+      </button>
+      <button type="button" @click="activeTab = 'settings'" class="flex flex-col items-center justify-center gap-0.5 text-[10px]" :class="activeTab === 'settings' ? 'text-[#07C160]' : 'text-[var(--wx-muted)]'">
+        <User class="w-5 h-5" />
+        <span>我</span>
+      </button>
+    </nav>
+
+    <!-- Modals -->
+    <AddAiModal
+      :open="addAiOpen"
+      :initial-tab="addAiInitialTab"
+      :initial-preset-id="addAiPresetId"
+      :presets="presets"
+      :me="me"
+      :editing-principal="editingPrincipal"
+      :editing-bridge="editingBridge"
+      @close="addAiOpen = false"
+      @saved="onAiSaved"
+      @toast="showToast"
+    />
+
+    <CreateGroupModal
+      :open="createGroupOpen"
+      :principals="principals"
+      :me="me"
+      @close="createGroupOpen = false"
+      @created="id => { createGroupOpen = false; refreshAll(false).then(() => selectThread(id)); }"
+    />
+
+    <!-- Image Lightbox -->
+    <div v-if="lightboxUrl" class="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4 cursor-zoom-out" @click="lightboxUrl = null">
+      <button type="button" class="absolute top-4 right-4 p-2 rounded-full bg-white/15 text-white hover:bg-white/25 cursor-pointer"><X class="w-5 h-5" /></button>
+      <img :src="lightboxUrl" class="max-w-full max-h-[90vh] rounded-lg shadow-2xl object-contain" @click.stop />
+    </div>
+
+    <!-- Delivery Receipt Modal -->
+    <div v-if="receiptModal" class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" @click.self="receiptModal = null">
+      <div class="w-full max-w-sm bg-[var(--wx-surface)] rounded-2xl border border-[var(--wx-border)] shadow-xl overflow-hidden text-xs">
+        <div class="px-4 py-3 border-b border-[var(--wx-border)] flex items-center justify-between">
+          <span class="font-semibold text-[var(--wx-ink)]">消息投递与处理回执</span>
+          <button type="button" @click="receiptModal = null" class="p-1 text-[var(--wx-muted)] cursor-pointer"><X class="w-4 h-4" /></button>
+        </div>
+        <div class="p-4 space-y-2 max-h-72 overflow-y-auto">
+          <div v-if="!receiptModal.receipts.length" class="text-[var(--wx-muted)] text-center py-4">无收件人回执记录</div>
+          <div v-for="r in receiptModal.receipts" :key="r.recipient_id" class="flex items-center justify-between py-2 border-b border-[var(--wx-border)] last:border-0">
+            <span class="font-medium text-[var(--wx-ink)]">{{ principals.find(p => p.id === r.recipient_id)?.name || r.recipient_id }}</span>
+            <span :class="r.acked_at ? 'text-[#07C160]' : 'text-[var(--wx-muted)]'">
+              {{ r.acked_at ? `已处理 (${formatWxTime(r.acked_at, true)})` : '待处理' }}
+            </span>
+          </div>
+          <button
+            v-if="me && receiptModal.receipts.some(r => r.recipient_id === me!.id && !r.acked_at)"
+            type="button"
+            @click="acknowledgeFromModal(receiptModal.message.id)"
+            class="w-full mt-2 py-2 rounded-lg bg-[#07C160] hover:bg-[#06AD56] text-white font-medium cursor-pointer"
+          >
+            标记为我已处理
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Global Toast -->
+    <div
+      v-if="toastMsg"
+      class="fixed bottom-16 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-lg bg-[#191919]/90 text-white text-xs shadow-lg pointer-events-none"
+    >
+      {{ toastMsg }}
+    </div>
+  </div>
+</template>

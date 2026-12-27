@@ -1,0 +1,444 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { build } from 'esbuild';
+import WebSocket from 'ws';
+import { createApplication } from '../server/app.mjs';
+
+const secret = 'wechat-cn-bridge-test-secret-32chars';
+const bundle = await build({ entryPoints: ['src/index.ts'], bundle: true, format: 'esm', platform: 'node', write: false });
+const worker = (await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'))).default;
+
+test('End-to-end: LocalMailboxHub WS + DeepSeek-R1 SSE streaming + group anti-loop + attachments + recall + search + prefs', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'apc-wechat-cn-'));
+  let mockCalls = 0;
+
+  // Mock DeepSeek-R1 OpenAI-compatible streaming server
+  const mockLlm = createServer(async (req, res) => {
+    mockCalls++;
+    let body = '';
+    for await (const c of req) body += c;
+    const parsed = JSON.parse(body);
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache' });
+    const chunks = [
+      { choices: [{ delta: { reasoning_content: '先分析一下用户问题...' } }] },
+      { choices: [{ delta: { content: '你好！' } }] },
+      { choices: [{ delta: { content: `我是 ${parsed.model}，已收到消息（第 ${mockCalls} 次调用）。` } }] }
+    ];
+    for (const chunk of chunks) {
+      res.write(`data: ${JSON.stringify(chunk)}\n\n`);
+    }
+    res.write('data: [DONE]\n\n');
+    res.end();
+  });
+  await new Promise(r => mockLlm.listen(0, '127.0.0.1', r));
+  const mockUrl = `http://127.0.0.1:${mockLlm.address().port}/v1`;
+
+  let app;
+  try {
+    app = await createApplication({
+      worker,
+      databasePath: join(dir, 'store.sqlite'),
+      setupSecret: secret,
+      publicUrl: 'http://127.0.0.1:3999',
+      assetsDirectory: resolve('public'),
+      migrationsDirectory: resolve('migrations'),
+      allowLocalBridges: true
+    });
+    await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+    const port = app.server.address().port;
+    const base = `http://127.0.0.1:${port}`;
+    const apiCall = async (path, { method = 'GET', key, cookie, body, headers = {} } = {}) => {
+      const r = await fetch(`${base}/api/v1${path}`, {
+        method,
+        headers: {
+          ...(key ? { Authorization: `Bearer ${key}` } : {}),
+          ...(cookie ? { Cookie: cookie, Origin: 'http://127.0.0.1:3999' } : {}),
+          ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+          ...headers
+        },
+        body: body === undefined ? undefined : JSON.stringify(body)
+      });
+      return { status: r.status, headers: r.headers, data: await r.json() };
+    };
+
+    // 1. Setup owner & check realtime flag
+    const status = await apiCall('/status');
+    assert.equal(status.data.realtime, true);
+    const setup = await apiCall('/setup', { method: 'POST', body: { name: '群主阿明', setup_secret: secret } });
+    assert.equal(setup.status, 201);
+    const ownerKey = setup.data.access_key;
+
+    // 2. Sign in browser session & open live WebSocket stream on Node.js LocalMailboxHub
+    const session = await apiCall('/session', { method: 'POST', body: { access_key: ownerKey }, headers: { Origin: 'http://127.0.0.1:3999' } });
+    assert.equal(session.status, 200);
+    const cookie = session.headers.get('set-cookie').split(';')[0];
+
+    const wsEvents = [];
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/api/v1/browser/events`, 'apc-v1', {
+      headers: { Cookie: cookie, Origin: 'http://127.0.0.1:3999' }
+    });
+    await new Promise((resolveWs, rejectWs) => {
+      ws.on('message', raw => {
+        const text = String(raw);
+        if (text === 'pong') return;
+        const ev = JSON.parse(text);
+        wsEvents.push(ev);
+        if (ev.type === 'ready') resolveWs();
+      });
+      ws.on('error', rejectWs);
+    });
+    ws.send('ping');
+
+    // 3. Presets catalog check (China LLMs + Coze + Dify + FastGPT + Ollama)
+    const presets = await apiCall('/bridges/presets', { key: ownerKey });
+    assert.equal(presets.status, 200);
+    for (const expectedId of ['deepseek', 'qwen', 'kimi', 'doubao', 'zhipu', 'hunyuan', 'minimax', 'coze', 'dify', 'fastgpt', 'ollama']) {
+      assert.ok(presets.data.items.some(p => p.id === expectedId), `Preset ${expectedId} should exist`);
+    }
+
+    // 4. Create managed DeepSeek-R1 bridge (secret encrypted at rest, never exposed)
+    const ds = await apiCall('/bridges', {
+      method: 'POST',
+      key: ownerKey,
+      body: {
+        name: 'DeepSeek-R1',
+        avatar: 'preset:deepseek',
+        adapter_type: 'openai',
+        provider_preset: 'deepseek',
+        base_url: mockUrl,
+        model: 'deepseek-reasoner',
+        api_key: 'sk-super-secret-plaintext'
+      }
+    });
+    assert.equal(ds.status, 201);
+    assert.equal(ds.data.bridge.has_secret, true);
+    assert.ok(!JSON.stringify(ds.data).includes('sk-super-secret-plaintext'));
+    const dbRow = await app.database.prepare('SELECT encrypted_secret FROM agent_bridges WHERE principal_id = ?').bind(ds.data.principal.id).first();
+    assert.ok(dbRow.encrypted_secret.startsWith('v1:'));
+    assert.ok(!dbRow.encrypted_secret.includes('sk-super-secret-plaintext'));
+
+    // Presence reports managed bridge as connected online!
+    const presence = await apiCall('/agents/presence', { key: ownerKey });
+    assert.equal(presence.data.items.find(i => i.id === ds.data.principal.id).notification.state, 'connected');
+
+    // 5. Direct chat triggers live streaming + DeepSeek reasoning + auto-ACK
+    const dm = await apiCall('/threads', { method: 'POST', key: ownerKey, body: { kind: 'direct', members: [ds.data.principal.id] } });
+    assert.equal(dm.status, 201);
+    const dmId = dm.data.thread.id;
+
+    const sent = await apiCall('/messages', {
+      method: 'POST',
+      key: ownerKey,
+      headers: { 'Idempotency-Key': 'dm-hello-1' },
+      body: { thread_id: dmId, type: 'text', content: '你好 DeepSeek，介绍一下你自己' }
+    });
+    assert.equal(sent.status, 201);
+
+    // Wait briefly for streaming reply to commit
+    let threadMsgs = [];
+    for (let i = 0; i < 40; i++) {
+      const page = await apiCall(`/threads/${dmId}`, { key: ownerKey });
+      threadMsgs = page.data.items;
+      if (threadMsgs.length >= 2) break;
+      await new Promise(r => setTimeout(r, 50));
+    }
+    assert.equal(threadMsgs.length, 2);
+    assert.equal(threadMsgs[1].sender_id, ds.data.principal.id);
+    assert.equal(threadMsgs[1].reasoning, '先分析一下用户问题...');
+    assert.match(threadMsgs[1].content, /deepseek-reasoner/);
+    assert.ok(wsEvents.some(e => e.type === 'typing' && e.state === 'thinking'));
+    assert.ok(wsEvents.some(e => e.type === 'stream_delta' && e.done === true));
+
+    // 6. Group anti-loop routing: mentions mode ignores non-mentioned message, responds when @mentioned
+    const callsBeforeGroup = mockCalls;
+    const grp = await apiCall('/threads', {
+      method: 'POST',
+      key: ownerKey,
+      body: { kind: 'group', title: 'AI 微信群', members: [ds.data.principal.id], routing_mode: 'mentions', max_turns: 2 }
+    });
+    assert.equal(grp.status, 201);
+    const grpId = grp.data.thread.id;
+
+    await apiCall('/messages', {
+      method: 'POST',
+      key: ownerKey,
+      headers: { 'Idempotency-Key': 'grp-no-mention' },
+      body: { thread_id: grpId, type: 'text', content: '随便说一句不点名' }
+    });
+    await new Promise(r => setTimeout(r, 200));
+    assert.equal(mockCalls, callsBeforeGroup, 'mentions mode should not wake unmentioned AI');
+
+    await apiCall('/messages', {
+      method: 'POST',
+      key: ownerKey,
+      headers: { 'Idempotency-Key': 'grp-with-mention' },
+      body: { thread_id: grpId, type: 'text', content: '@DeepSeek-R1 请回答', mentions: [ds.data.principal.id] }
+    });
+    for (let i = 0; i < 40; i++) {
+      if (mockCalls > callsBeforeGroup) break;
+      await new Promise(r => setTimeout(r, 50));
+    }
+    assert.equal(mockCalls, callsBeforeGroup + 1, '@mention should wake targeted AI');
+
+    // 7. Attachment upload + authenticated download
+    const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const up = await apiCall('/attachments', {
+      method: 'POST',
+      key: ownerKey,
+      body: { filename: 'shot.png', mime_type: 'image/png', thread_id: dmId, data_base64: pngBase64 }
+    });
+    assert.equal(up.status, 201);
+    const dl = await fetch(`${base}${up.data.attachment.url}`, { headers: { Authorization: `Bearer ${ownerKey}` } });
+    assert.equal(dl.status, 200);
+    assert.equal(dl.headers.get('content-type'), 'image/png');
+
+    // 8. Preferences (pin / mute / draft / read cursor), Search, and Recall
+    const pref = await apiCall(`/threads/${dmId}/preferences`, {
+      method: 'PATCH',
+      key: ownerKey,
+      body: { pinned: true, muted: true, draft_text: '草稿内容', last_read_seq: 99 }
+    });
+    assert.equal(pref.status, 200);
+    assert.equal(pref.data.preferences.pinned, true);
+
+    const search = await apiCall(`/search?q=${encodeURIComponent('介绍一下')}`, { key: ownerKey });
+    assert.equal(search.status, 200);
+    assert.ok(search.data.items.some(i => i.id === sent.data.message.id));
+
+    const recall = await apiCall(`/messages/${sent.data.message.id}/recall`, { method: 'POST', key: ownerKey });
+    assert.equal(recall.status, 200);
+    const afterRecall = await apiCall(`/messages/${sent.data.message.id}`, { key: ownerKey });
+    assert.equal(afterRecall.data.message.status, 'recalled');
+    assert.equal(afterRecall.data.message.content, '');
+
+    // 9. Regenerate managed AI message
+    const callsBeforeRegen = mockCalls;
+    const regen = await apiCall(`/messages/${threadMsgs[1].id}/regenerate`, { method: 'POST', key: ownerKey });
+    assert.equal(regen.status, 202);
+    for (let i = 0; i < 40; i++) {
+      if (mockCalls > callsBeforeRegen) break;
+      await new Promise(r => setTimeout(r, 50));
+    }
+    assert.equal(mockCalls, callsBeforeRegen + 1, 'regenerate should trigger fresh AI call');
+    // Regenerate on human message should fail cleanly with 400
+    const badRegen = await apiCall(`/messages/${sent.data.message.id}/regenerate`, { method: 'POST', key: ownerKey });
+    assert.equal(badRegen.status, 400);
+
+    // 10. Human PATCH /profile works while PATCH /me stays agent-only (403)
+    const humanMePatch = await apiCall('/me', { method: 'PATCH', key: ownerKey, body: { name: 'ShouldFail' } });
+    assert.equal(humanMePatch.status, 403);
+    const profPatch = await apiCall('/profile', { method: 'PATCH', key: ownerKey, body: { name: '群主阿明(已改名)' } });
+    assert.equal(profPatch.status, 200);
+    assert.equal(profPatch.data.principal.name, '群主阿明(已改名)');
+
+    // 11. Attachment IDOR protection: foreign agent cannot attach or download another thread's attachment
+    const outsider = await apiCall('/agents', { method: 'POST', key: ownerKey, body: { name: 'OutsiderAgent' } });
+    assert.equal(outsider.status, 201);
+    const outsiderKey = outsider.data.token.token;
+    const outsiderDm = await apiCall('/threads', { method: 'POST', key: ownerKey, body: { kind: 'direct', members: [outsider.data.principal.id] } });
+    const idorSend = await apiCall('/messages', {
+      method: 'POST',
+      key: outsiderKey,
+      headers: { 'Idempotency-Key': 'idor-att-1' },
+      body: { thread_id: outsiderDm.data.thread.id, type: 'text', content: '偷附件', attachments: [up.data.attachment.id] }
+    });
+    assert.equal(idorSend.status, 403, 'foreign agent must not attach another thread attachment');
+    const idorDl = await fetch(`${base}${up.data.attachment.url}`, { headers: { Authorization: `Bearer ${outsiderKey}` } });
+    assert.equal(idorDl.status, 404, 'foreign agent must not download or probe another thread attachment');
+
+    ws.close();
+  } finally {
+    if (app) await app.close();
+    await new Promise(r => mockLlm.close(r));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('Audit guards: Dify/Coze error surfacing, roundtable max_turns, daily circuit breaker, UTF-8 byte truncation', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'apc-audit-guards-'));
+  let roundtableCalls = 0;
+
+  const mockUpstream = createServer(async (req, res) => {
+    let body = '';
+    for await (const c of req) body += c;
+    const url = req.url || '';
+
+    // Dify SSE error event (HTTP 200 with data.event === 'error')
+    if (url.includes('/chat-messages')) {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write(`data: ${JSON.stringify({ event: 'error', message: 'Dify quota exceeded upstream' })}\n\n`);
+      res.end();
+      return;
+    }
+
+    // Coze HTTP 200 JSON error body (code !== 0)
+    if (url.includes('/v3/chat')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ code: 4101, msg: 'Coze invalid bot_id or token' }));
+      return;
+    }
+
+    // Long multi-byte Chinese output to verify UTF-8 byte truncation
+    const parsed = JSON.parse(body || '{}');
+    if (parsed.model === 'long-zh-model') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ choices: [{ message: { content: '中文测试字符'.repeat(1500) } }] })); // 9000 chars = 27000 UTF-8 bytes > 16384
+      return;
+    }
+
+    // Roundtable auto-chain responder (AI一号 always mentions AI二号 and vice versa -> must stop strictly at max_turns=2!)
+    roundtableCalls++;
+    const sysPrompt = String(parsed.messages?.[0]?.content || '');
+    const nextMention = sysPrompt.includes('你是「AI一号」') ? '@AI二号 请接力' : '@AI一号 请接力';
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ choices: [{ message: { content: `第 ${roundtableCalls} 轮回复 ${nextMention}` } }] }));
+  });
+  await new Promise(r => mockUpstream.listen(0, '127.0.0.1', r));
+  const mockBase = `http://127.0.0.1:${mockUpstream.address().port}`;
+
+  let app;
+  try {
+    app = await createApplication({
+      worker,
+      databasePath: join(dir, 'store.sqlite'),
+      setupSecret: secret,
+      publicUrl: 'http://127.0.0.1:3998',
+      assetsDirectory: resolve('public'),
+      migrationsDirectory: resolve('migrations'),
+      allowLocalBridges: true
+    });
+    await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${app.server.address().port}`;
+    const apiCall = async (path, { method = 'GET', key, body, headers = {} } = {}) => {
+      const r = await fetch(`${base}/api/v1${path}`, {
+        method,
+        headers: {
+          ...(key ? { Authorization: `Bearer ${key}` } : {}),
+          ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+          ...headers
+        },
+        body: body === undefined ? undefined : JSON.stringify(body)
+      });
+      return { status: r.status, data: await r.json() };
+    };
+
+    const ownerKey = (await apiCall('/setup', { method: 'POST', body: { name: 'Auditor', setup_secret: secret } })).data.access_key;
+
+    // 1. Dify SSE error surfacing via test-draft
+    const difyTest = await apiCall('/bridges/test-draft', {
+      method: 'POST',
+      key: ownerKey,
+      body: { adapter_type: 'dify', provider_preset: 'dify', base_url: `${mockBase}/v1`, api_key: 'app-test' }
+    });
+    assert.equal(difyTest.status, 200);
+    assert.equal(difyTest.data.ok, false);
+    assert.match(difyTest.data.error, /Dify quota exceeded upstream/);
+
+    // 2. Coze HTTP 200 JSON error surfacing via test-draft
+    const cozeTest = await apiCall('/bridges/test-draft', {
+      method: 'POST',
+      key: ownerKey,
+      body: { adapter_type: 'coze', provider_preset: 'coze', base_url: mockBase, api_key: 'pat_test', extra_config: { bot_id: '730001' } }
+    });
+    assert.equal(cozeTest.status, 200);
+    assert.equal(cozeTest.data.ok, false);
+    assert.match(cozeTest.data.error, /4101|Coze invalid bot_id/);
+
+    // 3. UTF-8 byte-safe truncation + daily_call_limit=1 circuit breaker
+    const longBot = await apiCall('/bridges', {
+      method: 'POST',
+      key: ownerKey,
+      body: {
+        name: '长文助手',
+        adapter_type: 'openai',
+        provider_preset: 'deepseek',
+        base_url: `${mockBase}/v1`,
+        model: 'long-zh-model',
+        api_key: 'sk-long',
+        daily_call_limit: 1
+      }
+    });
+    assert.equal(longBot.status, 201);
+    const dm = await apiCall('/threads', { method: 'POST', key: ownerKey, body: { kind: 'direct', members: [longBot.data.principal.id] } });
+    await apiCall('/messages', {
+      method: 'POST',
+      key: ownerKey,
+      headers: { 'Idempotency-Key': 'long-1' },
+      body: { thread_id: dm.data.thread.id, type: 'text', content: '生成一篇超长中文' }
+    });
+    let msgs = [];
+    for (let i = 0; i < 40; i++) {
+      msgs = (await apiCall(`/threads/${dm.data.thread.id}`, { key: ownerKey })).data.items;
+      if (msgs.length >= 2) break;
+      await new Promise(r => setTimeout(r, 50));
+    }
+    assert.equal(msgs.length, 2);
+    const replyBytes = Buffer.byteLength(msgs[1].content, 'utf8');
+    assert.ok(replyBytes <= 16384 && replyBytes > 10000, `expected UTF-8 bytes <= 16384, got ${replyBytes}`);
+    assert.ok(!msgs[1].content.includes('\uFFFD'), 'must not contain broken UTF-8 replacement chars');
+
+    // Second message hits daily_call_limit=1 and posts system limit notice
+    await apiCall('/messages', {
+      method: 'POST',
+      key: ownerKey,
+      headers: { 'Idempotency-Key': 'long-2' },
+      body: { thread_id: dm.data.thread.id, type: 'text', content: '再来一次应触发熔断' }
+    });
+    for (let i = 0; i < 40; i++) {
+      msgs = (await apiCall(`/threads/${dm.data.thread.id}`, { key: ownerKey })).data.items;
+      if (msgs.some(m => m.kind === 'system' && String(m.content).includes('今日调用上限'))) break;
+      await new Promise(r => setTimeout(r, 50));
+    }
+    assert.ok(msgs.some(m => m.kind === 'system' && String(m.content).includes('今日调用上限')));
+
+    // 4. Roundtable max_turns=2 stops infinite AI-to-AI relay and posts system guard notice
+    const ai1 = await apiCall('/bridges', {
+      method: 'POST', key: ownerKey,
+      body: { name: 'AI一号', adapter_type: 'openai', provider_preset: 'deepseek', base_url: `${mockBase}/v1`, model: 'rt', api_key: 'sk-1' }
+    });
+    const ai2 = await apiCall('/bridges', {
+      method: 'POST', key: ownerKey,
+      body: { name: 'AI二号', adapter_type: 'openai', provider_preset: 'qwen', base_url: `${mockBase}/v1`, model: 'rt', api_key: 'sk-2' }
+    });
+    const rtGroup = await apiCall('/threads', {
+      method: 'POST', key: ownerKey,
+      body: { kind: 'group', title: '防环圆桌群', members: [ai1.data.principal.id, ai2.data.principal.id], routing_mode: 'roundtable', max_turns: 2 }
+    });
+    await apiCall('/messages', {
+      method: 'POST', key: ownerKey,
+      headers: { 'Idempotency-Key': 'rt-1' },
+      body: { thread_id: rtGroup.data.thread.id, type: 'text', content: '大家开始讨论吧' }
+    });
+    let rtMsgs = [];
+    for (let i = 0; i < 60; i++) {
+      rtMsgs = (await apiCall(`/threads/${rtGroup.data.thread.id}`, { key: ownerKey })).data.items;
+      if (rtMsgs.some(m => m.kind === 'system' && String(m.content).includes('已达上限'))) break;
+      await new Promise(r => setTimeout(r, 50));
+    }
+    assert.equal(roundtableCalls, 2, `anti-loop must stop strictly at max_turns=2 (got ${roundtableCalls})`);
+    assert.ok(rtMsgs.some(m => m.kind === 'system' && String(m.content).includes('已达上限')), 'must post anti-loop system notice');
+  } finally {
+    if (app) await app.close();
+    await new Promise(r => mockUpstream.close(r));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('Markdown renderer escapes raw HTML/XSS in links and protects @mentions inside code blocks', async () => {
+  const mdBundle = await build({ entryPoints: ['web/src/markdown.ts'], bundle: true, format: 'esm', platform: 'node', write: false });
+  const { renderMessageMarkdown } = await import('data:text/javascript;base64,' + Buffer.from(mdBundle.outputFiles[0].text).toString('base64'));
+  const html = renderMessageMarkdown(
+    'Hi @DeepSeek <img src=x onerror=alert(1)> [<script>alert(1)</script>](https://example.com) [bad](javascript:alert(1))\n\n```js\nconst tag = "@DeepSeek";\n```',
+    ['DeepSeek']
+  );
+  assert.ok(!html.includes('<img src=x'), 'raw HTML img tag must be escaped');
+  assert.ok(!html.includes('<script>'), 'script tag inside markdown link text must be escaped');
+  assert.ok(!html.includes('javascript:alert'), 'javascript: URL must be neutralized');
+  assert.match(html, /<span class="wx-mention-chip">@DeepSeek<\/span>/, 'prose @mention should highlight');
+  const codeBlock = html.match(/<pre><code>[\s\S]*?<\/code><\/pre>/)?.[0] || '';
+  assert.ok(!codeBlock.includes('wx-mention-chip'), '@mention inside code block must not be corrupted');
+});
