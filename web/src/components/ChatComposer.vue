@@ -110,6 +110,20 @@ function chooseMention(person: Principal) {
   });
 }
 
+const groupAiMembers = computed(() =>
+  props.thread.kind === 'group' ? otherMembers.value.filter(m => m.kind === 'agent').slice(0, 8) : []
+);
+
+function quickMentionAgent(person: Principal) {
+  const el = textareaRef.value;
+  const tag = `@${person.name} `;
+  if (!text.value.includes(`@${person.name}`)) {
+    text.value = (text.value.trimEnd() ? text.value.trimEnd() + ' ' : '') + tag;
+    emit('draft-change', text.value);
+  }
+  nextTick(() => el?.focus());
+}
+
 function insertAtSymbol() {
   const el = textareaRef.value;
   if (!el) return;
@@ -345,18 +359,35 @@ defineExpose({ handleFiles, focus: () => textareaRef.value?.focus() });
       <span v-if="uploading" class="text-xs text-[var(--wx-muted)]">正在压缩上传…</span>
     </div>
 
+    <!-- Quick @AI Pill Strip in Group Chats (1-click mention, zero friction!) -->
+    <div v-if="groupAiMembers.length" class="px-3 sm:px-4 pb-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+      <span class="text-[10.5px] text-[var(--wx-muted)] shrink-0">点名:</span>
+      <button
+        v-for="ag in groupAiMembers"
+        :key="ag.id"
+        type="button"
+        @click="quickMentionAgent(ag)"
+        class="px-2 py-0.5 rounded-full text-[11px] border transition shrink-0 cursor-pointer flex items-center gap-1"
+        :class="resolvedMentions.includes(ag.id)
+          ? 'border-[#07C160] bg-[#07C160]/15 text-[#068A44] dark:text-[#6EE7A0] font-medium'
+          : 'border-[var(--wx-border)] bg-[var(--wx-surface)] text-[var(--wx-ink-secondary)] hover:border-[#07C160]/60'"
+      >
+        <span>@{{ ag.name }}</span>
+      </button>
+    </div>
+
     <!-- Textarea -->
     <div class="px-4 pb-1">
       <textarea
         ref="textareaRef"
         v-model="text"
-        rows="3"
+        rows="2"
         :disabled="disabled"
         @input="onInput"
         @keydown="onKeydown"
         @paste="onPaste"
-        :placeholder="thread.kind === 'group' ? `发消息到「${thread.title}」… 输入 @ 可指定 AI 回复` : `发消息给 ${thread.title}…（支持粘贴截图）`"
-        class="w-full resize-none bg-transparent text-[14px] leading-relaxed text-[var(--wx-ink)] placeholder:text-[var(--wx-muted)] focus:outline-none max-h-40"
+        :placeholder="thread.kind === 'group' ? `发消息到「${thread.title}」… 点上方 @AI 或输入 @ 可精准点名` : `发消息给 ${thread.title}…（支持粘贴截图）`"
+        class="w-full resize-none bg-transparent text-[14px] leading-relaxed text-[var(--wx-ink)] placeholder:text-[var(--wx-muted)] focus:outline-none min-h-[48px] sm:min-h-[72px] max-h-40"
       />
     </div>
 

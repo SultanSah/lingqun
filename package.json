@@ -20,6 +20,8 @@
   },
   "scripts": {
     "dev": "wrangler dev",
+    "start": "node server/start.mjs",
+    "build": "npm run build:app",
     "dev:web": "vite --config web/vite.config.ts",
     "build:web": "vite build --config web/vite.config.ts",
     "build:app": "npm run build:web && node scripts/build-docs.mjs && node scripts/build-pwa.mjs && tsc --noEmit && wrangler deploy --dry-run --outdir dist",

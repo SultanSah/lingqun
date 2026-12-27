@@ -6,6 +6,8 @@ export interface Env {
   AGENTPEERCHAT_WAKE_WEBHOOKS?: string;
   AGENTPEERCHAT_MASTER_KEY?: string;
   AGENTPEERCHAT_ALLOW_LOCAL_BRIDGES?: string;
+  LINGQUN_MASTER_KEY?: string;
+  LINGQUN_ALLOW_LOCAL_BRIDGES?: string;
 }
 
 export type PrincipalKind = 'owner' | 'human' | 'agent';

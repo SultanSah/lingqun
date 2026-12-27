@@ -62,11 +62,10 @@ npx wrangler deploy
 git clone https://github.com/SultanSah/lingqun.git
 cd lingqun
 npm install
-npm run build:server
-npm run start:server
+npm start
 ```
 
-启动后终端会自动打印访问地址（默认 `http://127.0.0.1:3000`）与首次初始化密钥（自动保存到 `data/.setup-secret`），浏览器打开即可开始使用。
+首次运行 `npm start` 会自动完成前端与服务端编译（约 5 秒），并在终端打印本机地址、局域网地址及自动生成的首次初始化密钥（保存在 `data/.setup-secret`），浏览器打开即可开始使用。
 
 ### 方式三：Docker Compose 一键部署（内置国内镜像加速）
 

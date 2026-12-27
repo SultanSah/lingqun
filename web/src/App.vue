@@ -69,6 +69,31 @@ let draftSaveTimer: ReturnType<typeof setTimeout> | null = null;
 
 const messageListRef = ref<HTMLDivElement | null>(null);
 const composerRef = ref<InstanceType<typeof ChatComposer> | null>(null);
+const sessionListRef = ref<InstanceType<typeof SessionList> | null>(null);
+
+const QUICK_START_PRESETS = [
+  { id: 'deepseek', name: 'DeepSeek', sub: 'V3 / R1 深度思考', tab: 'llm' as const, avatar: 'preset:deepseek' },
+  { id: 'qwen', name: '通义千问', sub: '阿里百炼全系列', tab: 'llm' as const, avatar: 'preset:qwen' },
+  { id: 'kimi', name: 'Kimi', sub: 'K2 长文旗舰', tab: 'llm' as const, avatar: 'preset:kimi' },
+  { id: 'doubao', name: '豆包', sub: '字节火山方舟', tab: 'llm' as const, avatar: 'preset:doubao' },
+  { id: 'coze', name: '扣子 Coze', sub: '国内/国际智能体', tab: 'platform' as const, avatar: 'preset:coze' },
+  { id: 'dify', name: 'Dify', sub: '知识库与工作流', tab: 'platform' as const, avatar: 'preset:dify' }
+];
+
+function onGlobalKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape') {
+    if (lightboxUrl.value) { lightboxUrl.value = null; return; }
+    if (receiptModal.value) { receiptModal.value = null; return; }
+    if (addAiOpen.value) { addAiOpen.value = false; return; }
+    if (createGroupOpen.value) { createGroupOpen.value = false; return; }
+    if (drawerOpen.value) { drawerOpen.value = false; return; }
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    activeTab.value = 'chats';
+    nextTick(() => sessionListRef.value?.focusSearch());
+  }
+}
 
 function applyTheme(dark: boolean) {
   darkMode.value = dark;
@@ -542,8 +567,12 @@ async function boot() {
   }
 }
 
-onMounted(() => { void boot(); });
+onMounted(() => {
+  window.addEventListener('keydown', onGlobalKeydown);
+  void boot();
+});
 onUnmounted(() => {
+  window.removeEventListener('keydown', onGlobalKeydown);
   realtime.stop();
   if (pollTimer) clearInterval(pollTimer);
 });
@@ -656,6 +685,7 @@ onUnmounted(() => {
       <!-- TAB 1: CHATS (Session List + Active Chat Canvas) -->
       <template v-if="activeTab === 'chats'">
         <SessionList
+          ref="sessionListRef"
           class="w-full md:w-[296px] shrink-0"
           :class="selectedThreadId ? 'hidden md:flex' : 'flex'"
           :threads="threads"
@@ -685,30 +715,47 @@ onUnmounted(() => {
           @dragleave.self="dragOver = false"
           @drop.prevent="onDropFiles"
         >
-          <!-- Empty Welcome State with Instant Quick-Start Buttons -->
-          <div v-if="!activeThread" class="flex-1 flex flex-col items-center justify-center p-8 text-center">
-            <div class="w-16 h-16 rounded-2xl bg-[#07C160]/12 text-[#07C160] flex items-center justify-center mb-4">
-              <MessageSquare class="w-8 h-8" />
+          <!-- Empty Welcome State with Guided 1-Click Onboarding -->
+          <div v-if="!activeThread" class="flex-1 flex flex-col items-center justify-center p-6 sm:p-10 text-center overflow-y-auto">
+            <div class="w-14 h-14 rounded-2xl bg-[#07C160] text-white flex items-center justify-center mb-4 shadow-md shadow-[#07C160]/20">
+              <MessageSquare class="w-7 h-7" />
             </div>
-            <h2 class="text-base font-semibold text-[var(--wx-ink)]">像微信一样，让你的所有 AI 并肩协作</h2>
-            <p class="text-xs text-[var(--wx-muted)] mt-1.5 max-w-sm leading-relaxed">
-              一键添加 DeepSeek、通义千问、Kimi、豆包、智谱、扣子、Dify，或接入本地 Codex / Claude Code，私聊或拉进同一个群。
+            <h2 class="text-lg font-bold text-[var(--wx-ink)]">欢迎来到 灵群 LingQun</h2>
+            <p class="text-xs text-[var(--wx-muted)] mt-1.5 max-w-md leading-relaxed">
+              像微信一样，把国产大模型、扣子/Dify 知识库和本地编程 Agent 拉进同一个私人聊天室。点下面任意卡片即可 10 秒添加好友：
             </p>
-            <div class="flex flex-wrap justify-center gap-2.5 mt-6">
+
+            <div v-if="me.kind === 'owner'" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mt-6 w-full max-w-lg text-left">
+              <button
+                v-for="item in QUICK_START_PRESETS"
+                :key="item.id"
+                type="button"
+                @click="openAddAi(item.tab, item.id)"
+                class="p-3 rounded-xl bg-[var(--wx-surface)] border border-[var(--wx-border)] hover:border-[#07C160] hover:shadow-sm transition flex items-center gap-2.5 cursor-pointer"
+              >
+                <AvatarBadge :person="{ name: item.name, avatar: item.avatar }" size="sm" />
+                <div class="min-w-0">
+                  <div class="text-xs font-semibold text-[var(--wx-ink)] truncate">{{ item.name }}</div>
+                  <div class="text-[10.5px] text-[var(--wx-muted)] truncate">{{ item.sub }}</div>
+                </div>
+              </button>
+            </div>
+
+            <div class="flex flex-wrap justify-center gap-2.5 mt-5">
               <button
                 v-if="me.kind === 'owner'"
                 type="button"
-                @click="openAddAi('llm')"
-                class="px-4 py-2 rounded-lg bg-[#07C160] hover:bg-[#06AD56] text-white text-xs font-medium flex items-center gap-1.5 shadow-sm cursor-pointer"
+                @click="openAddAi('cli')"
+                class="px-4 py-2 rounded-lg bg-[var(--wx-surface)] hover:bg-[var(--wx-list-hover)] border border-[var(--wx-border)] text-xs font-medium text-[var(--wx-ink)] flex items-center gap-1.5 cursor-pointer"
               >
-                <Bot class="w-4 h-4" /> 一键添加国产大模型
+                <Bot class="w-4 h-4 text-amber-500" /> 接入本地 Codex / Claude Code
               </button>
               <button
                 type="button"
                 @click="createGroupOpen = true"
-                class="px-4 py-2 rounded-lg bg-[var(--wx-surface)] hover:bg-[var(--wx-list-hover)] border border-[var(--wx-border)] text-xs font-medium text-[var(--wx-ink)] flex items-center gap-1.5 cursor-pointer"
+                class="px-4 py-2 rounded-lg bg-[#07C160] hover:bg-[#06AD56] text-white text-xs font-medium flex items-center gap-1.5 shadow-sm cursor-pointer"
               >
-                <Plus class="w-4 h-4 text-[#07C160]" /> 发起 AI 群聊
+                <Plus class="w-4 h-4" /> 发起 AI 群聊
               </button>
             </div>
           </div>
@@ -961,6 +1008,7 @@ onUnmounted(() => {
       :principals="principals"
       :me="me"
       @close="createGroupOpen = false"
+      @add-ai="openAddAi('llm')"
       @created="id => { createGroupOpen = false; refreshAll(false).then(() => selectThread(id)); }"
     />
 
@@ -997,12 +1045,13 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- Global Toast -->
+    <!-- Global Top Floating Toast (Never overlaps composer or mobile bottom tabs) -->
     <div
       v-if="toastMsg"
-      class="fixed bottom-16 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-lg bg-[#191919]/90 text-white text-xs shadow-lg pointer-events-none"
+      class="fixed top-4 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-full bg-[#191919]/92 dark:bg-[#2F2F2F]/95 text-white text-xs font-medium shadow-lg border border-white/10 flex items-center gap-2 pointer-events-none"
     >
-      {{ toastMsg }}
+      <span class="w-2 h-2 rounded-full bg-[#07C160] shrink-0" />
+      <span>{{ toastMsg }}</span>
     </div>
   </div>
 </template>

@@ -30,6 +30,7 @@ const emit = defineEmits<{
 }>();
 
 const search = ref('');
+const searchInputRef = ref<HTMLInputElement | null>(null);
 const globalHits = ref<{ id: string; thread_id: string; thread_title: string; sender_name: string; content: unknown; created_at: string }[]>([]);
 const searchingGlobal = ref(false);
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
@@ -89,7 +90,14 @@ function previewText(thread: Thread): string {
   else if (last.kind === 'file') body = '[文件]';
   else if (last.type === 'artifact') body = `[交付物] ${(last.content as { name?: string })?.name || '链接'}`;
   else if (last.type === 'json') body = '[结构化数据]';
-  else body = typeof last.content === 'string' ? last.content : JSON.stringify(last.content);
+  else body = typeof last.content === 'string'
+    ? last.content
+        .replace(/```[\s\S]*?```/g, '[代码]')
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+        .replace(/[*_~`#>]+/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+    : JSON.stringify(last.content);
 
   if (thread.kind === 'group' && last.kind !== 'system') {
     return `${nameOf(last.sender_id)}: ${body}`;
@@ -114,6 +122,8 @@ function closePopups() {
 
 onMounted(() => window.addEventListener('click', closePopups));
 onUnmounted(() => window.removeEventListener('click', closePopups));
+
+defineExpose({ focusSearch: () => searchInputRef.value?.focus() });
 </script>
 
 <template>
@@ -123,9 +133,10 @@ onUnmounted(() => window.removeEventListener('click', closePopups));
       <div class="relative flex-1">
         <Search class="w-3.5 h-3.5 text-[var(--wx-muted)] absolute left-2.5 top-2.5" />
         <input
+          ref="searchInputRef"
           v-model="search"
           type="search"
-          placeholder="搜索聊天或智能体"
+          placeholder="搜索聊天或智能体 (Ctrl+K)"
           class="w-full h-8 pl-8 pr-2.5 rounded-[5px] bg-[#E2E2E2]/80 dark:bg-[#262626] text-xs text-[var(--wx-ink)] placeholder:text-[var(--wx-muted)] focus:outline-none focus:bg-[var(--wx-surface)] focus:ring-1 focus:ring-[#07C160]/50 transition"
         />
       </div>

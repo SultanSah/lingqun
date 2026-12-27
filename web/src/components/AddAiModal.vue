@@ -3,8 +3,17 @@ import { computed, ref, watch } from 'vue';
 import type { BridgeConfig, BridgePreset, Principal } from '../types';
 import { api } from '../api';
 import { buildCliCommands, copyToClipboard } from '../utils';
+import { ALL_PRESET_AVATARS } from '../avatars';
 import AvatarBadge from './AvatarBadge.vue';
-import { Bot, Check, CheckCircle2, Copy, ExternalLink, Loader2, Plug, Terminal, X, XCircle } from 'lucide-vue-next';
+import { Bot, Check, CheckCircle2, Copy, ExternalLink, Eye, EyeOff, Loader2, Plug, Terminal, X, XCircle } from 'lucide-vue-next';
+
+const ROLE_TEMPLATES = [
+  { label: '全能助手', prompt: '你是我的私人中文智能助理，回复简洁清晰、重点突出、注重落地可执行。' },
+  { label: '资深架构师', prompt: '你是一名资深全栈与系统架构师，擅长技术方案对比、代码设计与风险排查，回答直奔本质并给出清晰示例代码。' },
+  { label: '深度调研员', prompt: '你是一名严谨的行业与资料研究员，擅长结构化拆解复杂问题、梳理优劣对比并输出可复用的结论表格。' },
+  { label: '爆款文案官', prompt: '你是一名懂传播与转化的中文新媒体文案专家，擅长标题钩子、结构节奏与口语化润色，避免空洞套话。' },
+  { label: '严苛代码审查', prompt: '你是一名极其严谨的 Code Reviewer，优先指出安全隐患、并发竞态、边界 Bug 和性能瓶颈，不客套直接给修复建议。' }
+];
 
 const props = defineProps<{
   open: boolean;
@@ -37,6 +46,8 @@ const temperature = ref(0.7);
 const contextMessages = ref(20);
 const bridgeEnabled = ref(true);
 const showAdvanced = ref(false);
+const showKeyText = ref(false);
+const showAvatarPicker = ref(false);
 
 const testing = ref(false);
 const testResult = ref<{ ok: boolean; latency_ms?: number; preview?: string; error?: string } | null>(null);
@@ -71,6 +82,8 @@ watch(() => props.open, (isOpen) => {
   cliPacket.value = null;
   cliAgentName.value = '';
   apiKey.value = '';
+  showKeyText.value = false;
+  showAvatarPicker.value = false;
 
   if (props.editingPrincipal && props.editingBridge) {
     tab.value = ['coze', 'dify', 'fastgpt', 'webhook'].includes(props.editingBridge.adapter_type) ? 'platform' : 'llm';
@@ -302,8 +315,28 @@ async function copyPiece(label: string, value: string) {
           <!-- Core Form Fields -->
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
             <div class="space-y-1">
-              <label class="block font-medium text-[var(--wx-ink)]">好友昵称 *</label>
-              <input v-model="name" type="text" maxlength="80" placeholder="例如：DeepSeek 架构师" class="w-full px-3 py-2 rounded-lg bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] text-[var(--wx-ink)] focus:outline-none focus:border-[#07C160]" />
+              <div class="flex items-center justify-between">
+                <label class="block font-medium text-[var(--wx-ink)]">好友昵称 *</label>
+                <button type="button" @click="showAvatarPicker = !showAvatarPicker" class="text-[11px] text-[#07C160] hover:underline cursor-pointer">
+                  {{ showAvatarPicker ? '收起头像' : '更换头像' }}
+                </button>
+              </div>
+              <div class="flex items-center gap-2">
+                <AvatarBadge :person="{ name: name || 'AI', avatar }" size="sm" />
+                <input v-model="name" type="text" maxlength="80" placeholder="例如：DeepSeek 架构师" class="flex-1 min-w-0 px-3 py-2 rounded-lg bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] text-[var(--wx-ink)] focus:outline-none focus:border-[#07C160]" />
+              </div>
+              <div v-if="showAvatarPicker" class="flex flex-wrap gap-1.5 pt-1.5">
+                <button
+                  v-for="av in ALL_PRESET_AVATARS.slice(0, 18)"
+                  :key="av.value"
+                  type="button"
+                  @click="avatar = av.value; showAvatarPicker = false"
+                  class="p-0.5 rounded-md border transition cursor-pointer"
+                  :class="avatar === av.value ? 'border-[#07C160] ring-1 ring-[#07C160]' : 'border-transparent hover:border-[var(--wx-border)]'"
+                >
+                  <AvatarBadge :person="{ name: av.label, avatar: av.value }" size="sm" />
+                </button>
+              </div>
             </div>
 
             <div v-if="selectedPreset?.adapter_type === 'coze'" class="space-y-1">
@@ -342,13 +375,24 @@ async function copyPiece(label: string, value: string) {
                 {{ selectedPreset?.adapter_type === 'webhook' ? '签名密钥（可选）' : 'API Key / 访问令牌' }}
                 <span v-if="editingBridge?.has_secret" class="text-[11px] font-normal text-[#07C160] ml-1">（已加密保存，留空则保持不变）</span>
               </label>
-              <input
-                v-model="apiKey"
-                type="password"
-                autocomplete="new-password"
-                :placeholder="editingBridge?.has_secret ? '留空保持原有加密密钥' : (selectedPreset?.key_placeholder || 'sk-...')"
-                class="w-full px-3 py-2 rounded-lg bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] text-[var(--wx-ink)] focus:outline-none focus:border-[#07C160]"
-              />
+              <div class="relative">
+                <input
+                  v-model="apiKey"
+                  :type="showKeyText ? 'text' : 'password'"
+                  autocomplete="new-password"
+                  :placeholder="editingBridge?.has_secret ? '留空保持原有加密密钥' : (selectedPreset?.key_placeholder || 'sk-...')"
+                  class="w-full pl-3 pr-9 py-2 rounded-lg bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] text-[var(--wx-ink)] focus:outline-none focus:border-[#07C160]"
+                />
+                <button
+                  type="button"
+                  @click="showKeyText = !showKeyText"
+                  :title="showKeyText ? '隐藏密钥' : '显示密钥'"
+                  class="absolute right-2.5 top-2 p-0.5 text-[var(--wx-muted)] hover:text-[var(--wx-ink)] cursor-pointer"
+                >
+                  <EyeOff v-if="showKeyText" class="w-4 h-4" />
+                  <Eye v-else class="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             <div class="space-y-1 sm:col-span-2">
@@ -359,12 +403,25 @@ async function copyPiece(label: string, value: string) {
               </p>
             </div>
 
-            <div class="space-y-1 sm:col-span-2">
-              <label class="block font-medium text-[var(--wx-ink)]">人设 / 系统提示词（可选）</label>
+            <div class="space-y-1.5 sm:col-span-2">
+              <div class="flex flex-wrap items-center justify-between gap-1">
+                <label class="block font-medium text-[var(--wx-ink)]">人设 / 系统提示词（可选）</label>
+                <div class="flex flex-wrap gap-1">
+                  <button
+                    v-for="tpl in ROLE_TEMPLATES"
+                    :key="tpl.label"
+                    type="button"
+                    @click="systemPrompt = tpl.prompt"
+                    class="px-2 py-0.5 rounded-full text-[10.5px] bg-[var(--wx-chat-bg)] hover:bg-[#07C160]/12 hover:text-[#07C160] border border-[var(--wx-border)] text-[var(--wx-muted)] transition cursor-pointer"
+                  >
+                    + {{ tpl.label }}
+                  </button>
+                </div>
+              </div>
               <textarea
                 v-model="systemPrompt"
                 rows="2"
-                placeholder="例如：你是我的私人中文研究助理，回答精炼有条理，擅长对比分析与代码审查。"
+                placeholder="点上方角色模板一键填充，或自定义专属提示词…"
                 class="w-full px-3 py-2 rounded-lg bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] text-[var(--wx-ink)] focus:outline-none focus:border-[#07C160] resize-none"
               />
             </div>

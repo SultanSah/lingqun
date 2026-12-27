@@ -28,17 +28,21 @@ const title = ref(props.thread.title);
 const announcement = ref(props.thread.announcement || '');
 const routingMode = ref<'mentions' | 'roundtable' | 'router'>(props.thread.routing_mode || 'mentions');
 const maxTurns = ref<number>(props.thread.max_turns || 3);
+const routerPrincipalId = ref<string>(props.thread.router_principal_id || '');
 const saving = ref(false);
 const addingMember = ref(false);
 const searchText = ref('');
 const searchResults = ref<{ id: string; sender_name: string; content: unknown; created_at: string }[]>([]);
 const searching = ref(false);
 
+const agentMembers = computed(() => props.members.filter(m => m.kind === 'agent' && m.active));
+
 watch(() => props.thread.id, () => {
   title.value = props.thread.title;
   announcement.value = props.thread.announcement || '';
   routingMode.value = props.thread.routing_mode || 'mentions';
   maxTurns.value = props.thread.max_turns || 3;
+  routerPrincipalId.value = props.thread.router_principal_id || '';
   searchResults.value = [];
   searchText.value = '';
 });
@@ -57,7 +61,8 @@ async function saveGroupSettings() {
         title: title.value.trim() || props.thread.title,
         announcement: announcement.value,
         routing_mode: routingMode.value,
-        max_turns: maxTurns.value
+        max_turns: maxTurns.value,
+        router_principal_id: routingMode.value === 'router' ? (routerPrincipalId.value || null) : null
       }
     });
     emit('updated');
@@ -190,6 +195,16 @@ async function runSearch() {
             <option value="roundtable">圆桌讨论（群内 AI 依次回应）</option>
             <option value="router">智能主持人路由（自动选最合适的 AI）</option>
           </select>
+          <div v-if="routingMode === 'router' && agentMembers.length" class="space-y-1">
+            <label class="block text-[11px] text-[var(--wx-muted)]">指定主持人 AI（负责决定谁发言）</label>
+            <select
+              v-model="routerPrincipalId"
+              class="w-full px-2.5 py-1.5 rounded-md bg-[var(--wx-surface)] border border-[var(--wx-border)] text-xs text-[var(--wx-ink)] focus:outline-none focus:border-[#07C160]"
+            >
+              <option value="">自动选择群内第一位 AI</option>
+              <option v-for="ag in agentMembers" :key="ag.id" :value="ag.id">{{ ag.name }}</option>
+            </select>
+          </div>
           <div class="flex items-center justify-between gap-2">
             <span class="text-[11px] text-[var(--wx-muted)]">单轮最大自动接力次数</span>
             <input v-model.number="maxTurns" type="number" min="1" max="10" class="w-14 px-2 py-1 rounded bg-[var(--wx-surface)] border border-[var(--wx-border)] text-center text-xs" />

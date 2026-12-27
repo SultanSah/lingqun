@@ -41,9 +41,10 @@ Click the **Deploy to Cloudflare** button above and set a random `SETUP_SECRET` 
 git clone https://github.com/SultanSah/lingqun.git
 cd lingqun
 npm install
-npm run build:server
-npm run start:server
+npm start
 ```
+
+First run automatically builds the frontend & server bundle and generates a setup secret (`data/.setup-secret`).
 
 ### 3. Docker Compose
 

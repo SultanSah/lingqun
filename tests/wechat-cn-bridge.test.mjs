@@ -442,3 +442,106 @@ test('Markdown renderer escapes raw HTML/XSS in links and protects @mentions ins
   const codeBlock = html.match(/<pre><code>[\s\S]*?<\/code><\/pre>/)?.[0] || '';
   assert.ok(!codeBlock.includes('wx-mention-chip'), '@mention inside code block must not be corrupted');
 });
+
+test('Adapters & Router validation: Gemini 2.5 thought separation, Coze completed fallback, Dify thought, router_principal_id member check', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'apc-adapters-'));
+  const mock = createServer(async (req, res) => {
+    const url = req.url || '';
+    if (url.includes('streamGenerateContent')) {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write(`data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: '内部推理步骤', thought: true }] } }] })}\n\n`);
+      res.write(`data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Gemini 最终结论' }] } }] })}\n\n`);
+      res.end();
+      return;
+    }
+    if (url.includes('/v3/chat')) {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write(`event: conversation.message.completed\ndata: ${JSON.stringify({ type: 'answer', content: 'Coze 完整答复', conversation_id: 'conv_coze_1' })}\n\n`);
+      res.end();
+      return;
+    }
+    if (url.includes('/chat-messages')) {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write(`data: ${JSON.stringify({ event: 'agent_thought', thought: 'Dify 检索知识库中' })}\n\n`);
+      res.write(`data: ${JSON.stringify({ event: 'agent_message', answer: 'Dify 最终回答', conversation_id: 'conv_dify_1' })}\n\n`);
+      res.end();
+      return;
+    }
+    res.writeHead(404); res.end();
+  });
+  await new Promise(r => mock.listen(0, '127.0.0.1', r));
+  const mockBase = `http://127.0.0.1:${mock.address().port}`;
+  let app;
+  try {
+    app = await createApplication({
+      worker, databasePath: join(dir, 'a.sqlite'), setupSecret: secret,
+      publicUrl: 'http://127.0.0.1:3997', assetsDirectory: resolve('public'), migrationsDirectory: resolve('migrations'), allowLocalBridges: true
+    });
+    await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${app.server.address().port}`;
+    const apiCall = async (path, { method = 'GET', key, body, headers = {} } = {}) => {
+      const r = await fetch(`${base}/api/v1${path}`, {
+        method, headers: { ...(key ? { Authorization: `Bearer ${key}` } : {}), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...headers },
+        body: body === undefined ? undefined : JSON.stringify(body)
+      });
+      return { status: r.status, data: await r.json() };
+    };
+    const key = (await apiCall('/setup', { method: 'POST', body: { name: 'Tester', setup_secret: secret } })).data.access_key;
+
+    // Gemini 2.5 thinking separation
+    const gem = await apiCall('/bridges', {
+      method: 'POST', key,
+      body: { name: 'Gemini25', adapter_type: 'gemini', provider_preset: 'gemini', base_url: mockBase, model: 'gemini-2.5-flash', api_key: 'AIza-demo' }
+    });
+    const gemDm = await apiCall('/threads', { method: 'POST', key, body: { kind: 'direct', members: [gem.data.principal.id] } });
+    await apiCall('/messages', { method: 'POST', key, headers: { 'Idempotency-Key': 'g1' }, body: { thread_id: gemDm.data.thread.id, type: 'text', content: 'hi' } });
+    let gMsgs = [];
+    for (let i = 0; i < 40; i++) {
+      gMsgs = (await apiCall(`/threads/${gemDm.data.thread.id}`, { key })).data.items;
+      if (gMsgs.length >= 2) break;
+      await new Promise(r => setTimeout(r, 50));
+    }
+    assert.equal(gMsgs[1].content, 'Gemini 最终结论');
+    assert.equal(gMsgs[1].reasoning, '内部推理步骤');
+
+    // Coze completed-only answer fallback
+    const cozeRes = await apiCall('/bridges/test-draft', {
+      method: 'POST', key,
+      body: { adapter_type: 'coze', provider_preset: 'coze', base_url: mockBase, api_key: 'pat_x', extra_config: { bot_id: '777' } }
+    });
+    assert.equal(cozeRes.data.ok, true);
+    assert.equal(cozeRes.data.preview, 'Coze 完整答复');
+
+    // Dify agent_thought + agent_message
+    const dify = await apiCall('/bridges', {
+      method: 'POST', key,
+      body: { name: 'DifyKB', adapter_type: 'dify', provider_preset: 'dify', base_url: `${mockBase}/v1`, api_key: 'app-x' }
+    });
+    const difyDm = await apiCall('/threads', { method: 'POST', key, body: { kind: 'direct', members: [dify.data.principal.id] } });
+    await apiCall('/messages', { method: 'POST', key, headers: { 'Idempotency-Key': 'd1' }, body: { thread_id: difyDm.data.thread.id, type: 'text', content: '查知识库' } });
+    let dMsgs = [];
+    for (let i = 0; i < 40; i++) {
+      dMsgs = (await apiCall(`/threads/${difyDm.data.thread.id}`, { key })).data.items;
+      if (dMsgs.length >= 2) break;
+      await new Promise(r => setTimeout(r, 50));
+    }
+    assert.equal(dMsgs[1].content, 'Dify 最终回答');
+    assert.match(dMsgs[1].reasoning || '', /Dify 检索知识库中/);
+
+    // router_principal_id member validation on PATCH /threads/:id
+    const grp = await apiCall('/threads', { method: 'POST', key, body: { kind: 'group', title: 'R', members: [gem.data.principal.id] } });
+    const badRouter = await apiCall(`/threads/${grp.data.thread.id}`, {
+      method: 'PATCH', key, body: { routing_mode: 'router', router_principal_id: dify.data.principal.id }
+    });
+    assert.equal(badRouter.status, 400, 'non-member router_principal_id must be rejected');
+    const goodRouter = await apiCall(`/threads/${grp.data.thread.id}`, {
+      method: 'PATCH', key, body: { routing_mode: 'router', router_principal_id: gem.data.principal.id }
+    });
+    assert.equal(goodRouter.status, 200);
+    assert.equal(goodRouter.data.thread.router_principal_id, gem.data.principal.id);
+  } finally {
+    if (app) await app.close();
+    await new Promise(r => mock.close(r));
+    await rm(dir, { recursive: true, force: true });
+  }
+});

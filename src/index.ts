@@ -440,8 +440,17 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
       updates.push('max_turns = ?'); values.push(turns);
     }
     if (b.router_principal_id !== undefined) {
-      updates.push('router_principal_id = ?');
-      values.push(b.router_principal_id ? str(b.router_principal_id, 'router_principal_id', 80) : null);
+      if (b.router_principal_id) {
+        const rid = str(b.router_principal_id, 'router_principal_id', 80);
+        const memberCheck = await env.DB.prepare('SELECT 1 FROM thread_members WHERE thread_id = ? AND principal_id = ?')
+          .bind(match[1], rid).first();
+        if (!memberCheck) fail(400, 'invalid_field', '指定的群主持人必须已在当前群聊中。');
+        updates.push('router_principal_id = ?');
+        values.push(rid);
+      } else {
+        updates.push('router_principal_id = ?');
+        values.push(null);
+      }
     }
     if (!updates.length) fail(400, 'invalid_field', 'Provide title, announcement, routing_mode, or max_turns.');
     await env.DB.prepare('UPDATE threads SET ' + updates.join(', ') + ' WHERE id = ?').bind(...values, match[1]).run();

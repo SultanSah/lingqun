@@ -877,22 +877,47 @@ async function callGemini({ bridge, apiKey, systemPrompt, history, onDelta }: Pa
     })
   });
   if (!response.ok) throw new Error(`Gemini HTTP ${response.status}: ${(await response.text().catch(() => '')).slice(0, 180)}`);
-  let text = '', promptTokens = 0, completionTokens = 0;
+  const ct = response.headers.get('content-type') || '';
+  if (!ct.includes('text/event-stream')) {
+    const data = await response.json() as {
+      error?: { message?: string };
+      candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[];
+      usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+    };
+    if (data.error?.message) throw new Error(`Gemini 错误：${data.error.message}`);
+    let text = '', reasoning = '';
+    for (const part of data.candidates?.[0]?.content?.parts || []) {
+      if (part.thought && part.text) reasoning += part.text;
+      else if (part.text) text += part.text;
+    }
+    return {
+      text,
+      reasoning: reasoning || undefined,
+      promptTokens: data.usageMetadata?.promptTokenCount,
+      completionTokens: data.usageMetadata?.candidatesTokenCount
+    };
+  }
+  let text = '', reasoning = '', promptTokens = 0, completionTokens = 0;
+  let streamError: string | null = null;
   await readSSE(response, (_ev, raw) => {
     let chunk: {
-      candidates?: { content?: { parts?: { text?: string }[] } }[];
+      error?: { message?: string };
+      candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[];
       usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
     };
     try { chunk = JSON.parse(raw); } catch { return; }
+    if (chunk.error?.message) { streamError = chunk.error.message; return; }
     for (const part of chunk.candidates?.[0]?.content?.parts || []) {
-      if (part.text) { text += part.text; onDelta({ textDelta: part.text }); }
+      if (part.thought && part.text) { reasoning += part.text; onDelta({ reasoningDelta: part.text }); }
+      else if (part.text) { text += part.text; onDelta({ textDelta: part.text }); }
     }
     if (chunk.usageMetadata) {
       promptTokens = chunk.usageMetadata.promptTokenCount ?? promptTokens;
       completionTokens = chunk.usageMetadata.candidatesTokenCount ?? completionTokens;
     }
   });
-  return { text, promptTokens, completionTokens };
+  if (streamError && !text) throw new Error(streamError);
+  return { text, reasoning: reasoning || undefined, promptTokens, completionTokens };
 }
 
 async function getExternalConvId(env: Env, principalId: string, threadId: string): Promise<string | null> {
@@ -937,7 +962,7 @@ async function callCoze({ env, bridge, apiKey, threadId, history, onDelta }: Par
     const body = await response.json() as { code?: number; msg?: string };
     if (body.code && body.code !== 0) throw new Error(`Coze 错误 (${body.code}): ${body.msg || '请检查 PAT 或 Bot ID'}`);
   }
-  let text = '', reasoning = '', newConvId = '';
+  let text = '', reasoning = '', completedFallback = '', newConvId = '';
   let streamError: string | null = null;
   await readSSE(response, (ev, raw) => {
     if (!raw || raw === '"[DONE]"' || raw === '[DONE]') return;
@@ -951,11 +976,14 @@ async function callCoze({ env, bridge, apiKey, threadId, history, onDelta }: Par
     if (ev === 'conversation.message.delta' && data.type === 'answer') {
       if (data.reasoning_content) { reasoning += data.reasoning_content; onDelta({ reasoningDelta: data.reasoning_content }); }
       if (data.content) { text += data.content; onDelta({ textDelta: data.content }); }
+    } else if (ev === 'conversation.message.completed' && data.type === 'answer' && data.content) {
+      completedFallback = data.content;
     }
   });
-  if (streamError && !text) throw new Error(streamError);
+  const finalText = text || completedFallback;
+  if (streamError && !finalText) throw new Error(streamError);
   if (newConvId) await saveExternalConvId(env, bridge.principal_id, threadId, newConvId);
-  return { text, reasoning: reasoning || undefined };
+  return { text: finalText, reasoning: reasoning || undefined };
 }
 
 async function callDify({ env, bridge, apiKey, threadId, history, onDelta }: Parameters<typeof invokeAdapter>[0]): Promise<AdapterResult> {
@@ -984,21 +1012,24 @@ async function callDify({ env, bridge, apiKey, threadId, history, onDelta }: Par
     if (!data.answer && data.message) throw new Error(`Dify 错误：${data.message}`);
     return { text: data.answer || '' };
   }
-  let text = '', newConvId = '';
+  let text = '', reasoning = '', newConvId = '';
   let streamError: string | null = null;
   await readSSE(response, (_ev, raw) => {
-    let data: { event?: string; answer?: string; conversation_id?: string; message?: string };
+    let data: { event?: string; answer?: string; thought?: string; conversation_id?: string; message?: string };
     try { data = JSON.parse(raw); } catch { return; }
     if (data.conversation_id) newConvId = data.conversation_id;
     if ((data.event === 'message' || data.event === 'agent_message') && data.answer) {
       text += data.answer; onDelta({ textDelta: data.answer });
+    } else if (data.event === 'agent_thought' && data.thought) {
+      reasoning += (reasoning ? '\n' : '') + data.thought;
+      onDelta({ reasoningDelta: data.thought + '\n' });
     } else if (data.event === 'error') {
       streamError = data.message || 'Dify 返回错误';
     }
   });
   if (streamError && !text) throw new Error(streamError);
   if (newConvId) await saveExternalConvId(env, bridge.principal_id, threadId, newConvId);
-  return { text };
+  return { text, reasoning: reasoning || undefined };
 }
 
 async function callFastGPT({ bridge, apiKey, threadId, history, onDelta }: Parameters<typeof invokeAdapter>[0]): Promise<AdapterResult> {
@@ -1037,7 +1068,7 @@ async function callFastGPT({ bridge, apiKey, threadId, history, onDelta }: Param
 
 async function callWebhook({ bridge, apiKey, threadId, systemPrompt, history }: Parameters<typeof invokeAdapter>[0]): Promise<AdapterResult> {
   const payload = JSON.stringify({
-    event: 'agentpeerchat.message',
+    event: 'lingqun.message',
     principal_id: bridge.principal_id,
     thread_id: threadId,
     system_prompt: systemPrompt,
@@ -1048,6 +1079,7 @@ async function callWebhook({ bridge, apiKey, threadId, systemPrompt, history }: 
     const key = await crypto.subtle.importKey('raw', encoder.encode(apiKey), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
     const sig = Array.from(new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(payload))))
       .map(b => b.toString(16).padStart(2, '0')).join('');
+    headers['X-LingQun-Signature'] = sig;
     headers['X-AgentPeerChat-Signature'] = sig;
     headers.Authorization = `Bearer ${apiKey}`;
   }

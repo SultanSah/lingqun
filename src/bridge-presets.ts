@@ -249,15 +249,19 @@ export function validateBridgeUrl(raw: string, env: Env, allowLocalDefault = fal
   if (host === '169.254.169.254' || host === 'metadata.google.internal' || host === '100.100.100.200') {
     fail(400, 'forbidden_base_url', '禁止访问云元数据地址。');
   }
-  const isLoopback = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(host);
-  const isPrivateIp = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.)/.test(host) || host.endsWith('.local') || host.endsWith('.internal');
-  const localAllowed = allowLocalDefault || env.AGENTPEERCHAT_ALLOW_LOCAL_BRIDGES === '1';
+  const isLoopback = ['localhost', '127.0.0.1', '::1', '[::1]', '0.0.0.0', '[::]'].includes(host);
+  const isPrivateIp = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.|169\.254\.)/.test(host)
+    || /^\[?(?:fe80|fc|fd)/i.test(host)
+    || host.endsWith('.local') || host.endsWith('.internal');
+  const localAllowed = allowLocalDefault
+    || env.LINGQUN_ALLOW_LOCAL_BRIDGES === '1'
+    || env.AGENTPEERCHAT_ALLOW_LOCAL_BRIDGES === '1';
   if (url.protocol !== 'https:') {
     if (url.protocol === 'http:' && (isLoopback || (isPrivateIp && localAllowed))) return value;
     fail(400, 'invalid_base_url', '公网接口必须使用 HTTPS（本机 Ollama/Dify 可使用 http://127.0.0.1:...）。');
   }
   if ((isLoopback || isPrivateIp) && !localAllowed) {
-    fail(400, 'forbidden_base_url', '默认禁止访问内网地址；如需访问内网模型请在环境变量设置 AGENTPEERCHAT_ALLOW_LOCAL_BRIDGES=1。');
+    fail(400, 'forbidden_base_url', '默认禁止访问内网地址；如需访问内网模型请在环境变量设置 LINGQUN_ALLOW_LOCAL_BRIDGES=1。');
   }
   return value;
 }

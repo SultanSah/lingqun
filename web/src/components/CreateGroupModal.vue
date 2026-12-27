@@ -14,6 +14,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'close'): void;
   (e: 'created', threadId: string): void;
+  (e: 'add-ai'): void;
 }>();
 
 const search = ref('');
@@ -101,6 +102,17 @@ async function submit() {
             </div>
           </div>
           <div class="flex-1 overflow-y-auto px-2 pb-2 space-y-0.5">
+            <div v-if="!candidates.length" class="py-10 px-4 text-center space-y-2.5">
+              <p class="text-xs text-[var(--wx-muted)]">{{ search ? '未找到匹配联系人' : '还没有可拉群的 AI 好友' }}</p>
+              <button
+                v-if="!search && me.kind === 'owner'"
+                type="button"
+                @click="emit('close'); emit('add-ai')"
+                class="px-3.5 py-1.5 rounded-lg bg-[#07C160] hover:bg-[#06AD56] text-white text-xs font-medium cursor-pointer"
+              >
+                + 先添加第一位 AI 好友
+              </button>
+            </div>
             <button
               v-for="p in candidates"
               :key="p.id"

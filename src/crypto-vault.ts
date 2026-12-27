@@ -21,7 +21,7 @@ function fromBase64(value: string): Uint8Array<ArrayBuffer> {
 }
 
 async function deriveKey(env: Env): Promise<CryptoKey> {
-  const material = (env.AGENTPEERCHAT_MASTER_KEY || env.SETUP_SECRET || '').trim();
+  const material = (env.LINGQUN_MASTER_KEY || env.AGENTPEERCHAT_MASTER_KEY || env.SETUP_SECRET || '').trim();
   if (material.length < 16) throw new Error('Master key or SETUP_SECRET is required for secret encryption.');
   const digest = await crypto.subtle.digest('SHA-256', encoder.encode('agentpeerchat-vault-v1:' + material));
   return crypto.subtle.importKey('raw', digest, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
