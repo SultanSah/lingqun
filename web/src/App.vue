@@ -582,10 +582,10 @@ onUnmounted(() => {
   <!-- Boot Splash -->
   <div v-if="booting" class="h-full flex items-center justify-center bg-[var(--wx-chat-bg)]">
     <div class="flex flex-col items-center gap-3">
-      <div class="w-12 h-12 rounded-2xl bg-[#07C160] text-white flex items-center justify-center shadow-md">
-        <MessageSquare class="w-6 h-6" />
+      <div class="w-14 h-14 rounded-2xl bg-white dark:bg-[#222222] border border-[var(--wx-border)] flex items-center justify-center p-2 shadow-md">
+        <img :src="'/logo.png'" alt="灵群 LingQun" class="w-full h-full object-contain" />
       </div>
-      <span class="text-xs text-[var(--wx-muted)]">正在进入你的私人智能体聊天室…</span>
+      <span class="text-xs text-[var(--wx-muted)]">正在进入 灵群 LingQun…</span>
     </div>
   </div>
 
@@ -717,8 +717,8 @@ onUnmounted(() => {
         >
           <!-- Empty Welcome State with Guided 1-Click Onboarding -->
           <div v-if="!activeThread" class="flex-1 flex flex-col items-center justify-center p-6 sm:p-10 text-center overflow-y-auto">
-            <div class="w-14 h-14 rounded-2xl bg-[#07C160] text-white flex items-center justify-center mb-4 shadow-md shadow-[#07C160]/20">
-              <MessageSquare class="w-7 h-7" />
+            <div class="w-16 h-16 rounded-2xl bg-white dark:bg-[#222222] border border-[var(--wx-border)] flex items-center justify-center p-2.5 mb-4 shadow-md shadow-[#07C160]/10">
+              <img :src="'/logo.png'" alt="灵群 LingQun" class="w-full h-full object-contain" />
             </div>
             <h2 class="text-lg font-bold text-[var(--wx-ink)]">欢迎来到 灵群 LingQun</h2>
             <p class="text-xs text-[var(--wx-muted)] mt-1.5 max-w-md leading-relaxed">

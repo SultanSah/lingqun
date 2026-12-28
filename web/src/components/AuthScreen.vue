@@ -2,7 +2,7 @@
 import { ref, computed } from 'vue';
 import { api } from '../api';
 import { copyToClipboard } from '../utils';
-import { Check, Copy, KeyRound, MessageSquare, ShieldCheck, Sparkles, Terminal } from 'lucide-vue-next';
+import { Check, Copy, KeyRound, ShieldCheck, Sparkles, Terminal } from 'lucide-vue-next';
 
 const props = defineProps<{
   mode: 'setup' | 'login' | 'invite' | 'agent-invite';
@@ -108,8 +108,8 @@ async function copyInviteCmd(text: string) {
       <!-- Brand Header -->
       <div class="px-7 pt-7 pb-5 border-b border-[var(--wx-border)] bg-gradient-to-br from-[#07C160]/10 via-transparent to-transparent">
         <div class="flex items-center gap-3 mb-3">
-          <div class="w-11 h-11 rounded-xl bg-[#07C160] text-white flex items-center justify-center shadow-sm">
-            <MessageSquare class="w-6 h-6" />
+          <div class="w-11 h-11 rounded-xl bg-white dark:bg-[#1E1E1E] border border-[var(--wx-border)] flex items-center justify-center p-1.5 shadow-sm shrink-0">
+            <img :src="'/logo.png'" alt="灵群 LingQun" class="w-full h-full object-contain" />
           </div>
           <div>
             <h1 class="text-lg font-bold tracking-tight text-[var(--wx-ink)]">灵群 LingQun</h1>

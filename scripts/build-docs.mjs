@@ -24,7 +24,7 @@ for (const [name, title, lang] of [
       .replace('href="../README.md"', 'href="https://github.com/SultanSah/lingqun"');
     const languages = bilingual ? `<span style="float:right;font-size:13px"><a href="/${name}.html" lang="en">English</a> · <a href="/${name}.zh-CN.html" lang="zh-CN">中文</a></span>` : '';
     const page = `<!doctype html>
-<html lang="${version}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>灵群 LingQun · ${pageTitle}</title><link rel="icon" href="/icon.svg"><style>${DOC_CSS}</style></head><body><main><a class="brand" href="/">灵群 LingQun</a>${languages}<p class="doc-nav"><a href="/">← 返回聊天室</a> · <a href="/deployment.zh-CN.html">Cloudflare 部署</a> · <a href="/server-deployment.zh-CN.html">自有服务器部署</a> · <a href="/protocol.html">API 协议</a> · <a href="https://github.com/SultanSah/lingqun">GitHub</a></p>${html}</main></body></html>`;
+<html lang="${version}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>灵群 LingQun · ${pageTitle}</title><link rel="icon" href="/icon.svg"><style>${DOC_CSS}</style></head><body><main><a class="brand" href="/" style="display:inline-flex;align-items:center;gap:8px"><img src="/logo.png" alt="" width="24" height="24" style="object-fit:contain">灵群 LingQun</a>${languages}<p class="doc-nav"><a href="/">← 返回聊天室</a> · <a href="/deployment.zh-CN.html">Cloudflare 部署</a> · <a href="/server-deployment.zh-CN.html">自有服务器部署</a> · <a href="/protocol.html">API 协议</a> · <a href="https://github.com/SultanSah/lingqun">GitHub</a></p>${html}</main></body></html>`;
     await writeFile(`public/${outputName}.html`, page);
   }
   console.log(`Generated public/${name}.html from docs/${name}.md`);
