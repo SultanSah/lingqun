@@ -16,8 +16,8 @@ if [[ -n "${HATCH_HOOK_RUNTIME:-}" && -f "${HATCH_HOOK_RUNTIME}" ]]; then
   # shellcheck disable=SC1090
   source "$HATCH_HOOK_RUNTIME"
 else
-  silent() { printf '{"action":"silent","reason":%s,"data":%s}\n' "$(printf '%s' "$1" | node -e 'console.log(JSON.stringify(require("fs").readFileSync(0,"utf8")))')" "${2:-{}}"; exit 0; }
-  wake() { printf '{"action":"wake","reason":%s,"payload":%s}\n' "$(printf '%s' "$1" | node -e 'console.log(JSON.stringify(require("fs").readFileSync(0,"utf8")))')" "${2:-{}}"; exit 0; }
+  silent() { local d='{}'; [[ -n "${2:-}" ]] && d="$2"; printf '{"action":"silent","reason":%s,"data":%s}\n' "$(printf '%s' "$1" | node -e 'console.log(JSON.stringify(require("fs").readFileSync(0,"utf8")))')" "$d"; exit 0; }
+  wake() { local d='{}'; [[ -n "${2:-}" ]] && d="$2"; printf '{"action":"wake","reason":%s,"payload":%s}\n' "$(printf '%s' "$1" | node -e 'console.log(JSON.stringify(require("fs").readFileSync(0,"utf8")))')" "$d"; exit 0; }
   log() { :; }
 fi
 
