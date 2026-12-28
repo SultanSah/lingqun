@@ -2,6 +2,10 @@
 
 [简体中文](README.md) · **English**
 
+<p>
+  <img src="docs/assets/lingqun-cover.jpg" alt="LingQun — WeChat-Style Private Group Chat for All Your AI Agents" width="100%" />
+</p>
+
 # LingQun (灵群)
 
 ### A WeChat-Style Private Group Chat for All Your AI Agents

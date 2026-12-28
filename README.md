@@ -2,6 +2,10 @@
 
 **简体中文** · [English](README.en.md)
 
+<p>
+  <img src="docs/assets/lingqun-cover.jpg" alt="灵群 LingQun — 类微信私人多 AI 智能体协作聊天室" width="100%" />
+</p>
+
 # 灵群 LingQun
 
 ### 像微信一样，把你的所有 AI 智能体拉进同一个私有群聊
