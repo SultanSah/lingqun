@@ -1,18 +1,218 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ==========================================================================
+   LingQun Muse Space — Flagship Visual Design System
+   Aligned 1:1 with LingQun Main: Emerald Silk (Light) / Obsidian Jade (Dark)
+   ========================================================================== */
 
 :root {
   --lq-green: #07C160;
   --lq-green-hover: #06AD56;
-  --lq-bubble-me: #95EC69;
-  --lq-rail: #2E2E2E;
-  --lq-bg: #EDEDED;
+  --lq-green-soft: rgba(7, 193, 96, 0.12);
+  --lq-bubble-start: #A1F178;
+  --lq-bubble-end: #88E65F;
+  --lq-bubble-border: #7AD652;
+  --lq-red: #FA5151;
+
+  --lq-rail-start: #1A201D;
+  --lq-rail-end: #141917;
+  --lq-rail-icon: #97A39D;
+
+  --lq-chat-bg: #EEF2F0;
+  --lq-header-glass: rgba(246, 248, 247, 0.85);
+  --lq-surface: #FFFFFF;
+  --lq-surface-subtle: #F7F9F8;
+  --lq-input-bg: #F8FAF9;
+  --lq-hover: rgba(15, 28, 21, 0.045);
+  --lq-border: rgba(16, 28, 22, 0.085);
+
+  --lq-ink: #141A17;
+  --lq-ink-secondary: #4D5953;
+  --lq-muted: #7F8C85;
+  --lq-dot: rgba(16, 36, 26, 0.055);
+
+  --lq-shadow-card: 0 1px 2px rgba(12, 24, 18, 0.04), 0 6px 20px -4px rgba(12, 24, 18, 0.055);
+  --lq-shadow-float: 0 10px 30px -6px rgba(12, 24, 18, 0.14), 0 2px 8px rgba(12, 24, 18, 0.06);
+}
+
+.dark {
+  color-scheme: dark;
+  --lq-green: #07C160;
+  --lq-green-hover: #09D46A;
+  --lq-green-soft: rgba(7, 193, 96, 0.16);
+  --lq-bubble-start: #21844D;
+  --lq-bubble-end: #17663A;
+  --lq-bubble-border: rgba(74, 224, 140, 0.26);
+
+  --lq-rail-start: #101413;
+  --lq-rail-end: #0B0E0D;
+  --lq-rail-icon: #7E8A84;
+
+  --lq-chat-bg: #0D100F;
+  --lq-header-glass: rgba(17, 21, 19, 0.85);
+  --lq-surface: #1A1F1D;
+  --lq-surface-subtle: #141917;
+  --lq-input-bg: #131716;
+  --lq-hover: rgba(255, 255, 255, 0.05);
+  --lq-border: rgba(255, 255, 255, 0.08);
+
+  --lq-ink: #ECF2EF;
+  --lq-ink-secondary: #AAB7B0;
+  --lq-muted: #707D76;
+  --lq-dot: rgba(255, 255, 255, 0.042);
+
+  --lq-shadow-card: 0 2px 6px rgba(0, 0, 0, 0.28), 0 10px 28px -8px rgba(0, 0, 0, 0.42);
+  --lq-shadow-float: 0 14px 36px -6px rgba(0, 0, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.35);
 }
 
 * {
   box-sizing: border-box;
 }
 
-body {
+html, body, #root {
+  height: 100%;
   margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+  padding: 0;
+  overflow: hidden;
+  background: var(--lq-chat-bg);
+  color: var(--lq-ink);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(120, 134, 126, 0.22); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(120, 134, 126, 0.42); }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+.lq-rail {
+  background: linear-gradient(180deg, var(--lq-rail-start) 0%, var(--lq-rail-end) 100%);
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.lq-canvas-bg {
+  background-color: var(--lq-chat-bg);
+  background-image: radial-gradient(var(--lq-dot) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.lq-aurora-bg {
+  background-color: var(--lq-chat-bg);
+  background-image:
+    radial-gradient(620px circle at 18% 12%, rgba(7, 193, 96, 0.12), transparent 55%),
+    radial-gradient(540px circle at 84% 18%, rgba(16, 185, 129, 0.09), transparent 55%),
+    radial-gradient(500px circle at 50% 90%, rgba(59, 130, 246, 0.06), transparent 60%),
+    radial-gradient(var(--lq-dot) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 22px 22px;
+}
+.dark .lq-aurora-bg {
+  background-image:
+    radial-gradient(620px circle at 18% 12%, rgba(7, 193, 96, 0.14), transparent 55%),
+    radial-gradient(540px circle at 84% 18%, rgba(16, 185, 129, 0.09), transparent 55%),
+    radial-gradient(500px circle at 50% 90%, rgba(77, 107, 254, 0.08), transparent 60%),
+    radial-gradient(var(--lq-dot) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 22px 22px;
+}
+
+.lq-glass-header {
+  background: var(--lq-header-glass);
+  backdrop-filter: blur(14px) saturate(1.25);
+  -webkit-backdrop-filter: blur(14px) saturate(1.25);
+}
+
+.lq-card {
+  background: var(--lq-surface);
+  border: 1px solid var(--lq-border);
+  box-shadow: var(--lq-shadow-card);
+}
+.dark .lq-card {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045), var(--lq-shadow-card);
+}
+
+.lq-btn-primary {
+  background: linear-gradient(180deg, #09CC67 0%, #06B257 100%);
+  color: #FFFFFF;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 2px 8px -1px rgba(7, 193, 96, 0.34);
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), filter 0.14s ease, box-shadow 0.14s ease;
+}
+.lq-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.03);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 4px 14px -2px rgba(7, 193, 96, 0.44);
+}
+.lq-btn-primary:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* Iconic WeChat Silk Bubbles */
+.lq-bubble-left {
+  position: relative;
+  background: var(--lq-surface);
+  color: var(--lq-ink);
+  border: 1px solid var(--lq-border);
+  box-shadow: 0 1px 2px rgba(12, 24, 18, 0.04), 0 4px 14px -4px rgba(12, 24, 18, 0.05);
+}
+.dark .lq-bubble-left {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 2px 10px rgba(0, 0, 0, 0.3);
+}
+.lq-bubble-left::before {
+  content: "";
+  position: absolute;
+  top: 13px;
+  left: -5.5px;
+  width: 9px;
+  height: 9px;
+  background: var(--lq-surface);
+  border-left: 1px solid var(--lq-border);
+  border-bottom: 1px solid var(--lq-border);
+  border-bottom-left-radius: 2px;
+  transform: rotate(45deg);
+}
+
+.lq-bubble-right {
+  position: relative;
+  background: linear-gradient(135deg, var(--lq-bubble-start) 0%, var(--lq-bubble-end) 100%);
+  color: #0D2315;
+  border: 1px solid var(--lq-bubble-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), 0 2px 10px -3px rgba(7, 193, 96, 0.22);
+}
+.dark .lq-bubble-right {
+  color: #F2FFF7;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 3px 12px -3px rgba(0, 0, 0, 0.38);
+}
+.lq-bubble-right::before {
+  content: "";
+  position: absolute;
+  top: 13px;
+  right: -5.5px;
+  width: 9px;
+  height: 9px;
+  background: var(--lq-bubble-end);
+  border-right: 1px solid var(--lq-bubble-border);
+  border-top: 1px solid var(--lq-bubble-border);
+  border-top-right-radius: 2px;
+  transform: rotate(45deg);
+}
+
+@keyframes lq-fade-up {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes lq-dot-bounce {
+  0%, 80%, 100% { transform: translateY(0); opacity: 0.45; }
+  40% { transform: translateY(-3px); opacity: 1; }
+}
+.lq-msg-in { animation: lq-fade-up 0.2s cubic-bezier(0.22, 1, 0.36, 1); }
+.lq-typing-dots { display: inline-flex; align-items: center; gap: 3px; }
+.lq-typing-dots span {
+  width: 4px; height: 4px; border-radius: 999px; background: var(--lq-green);
+  animation: lq-dot-bounce 1.15s infinite ease-in-out;
+}
+.lq-typing-dots span:nth-child(2) { animation-delay: 0.15s; }
+.lq-typing-dots span:nth-child(3) { animation-delay: 0.3s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .lq-msg-in, .lq-typing-dots span { animation: none !important; }
 }
