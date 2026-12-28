@@ -134,13 +134,13 @@ defineExpose({ focusSearch: () => searchInputRef.value?.focus() });
     <!-- Top Search + WeChat '+' Action Bar -->
     <div class="h-14 px-3 flex items-center gap-2 border-b border-[var(--wx-border)] shrink-0">
       <div class="relative flex-1">
-        <Search class="w-3.5 h-3.5 text-[var(--wx-muted)] absolute left-2.5 top-2.5" />
+        <Search class="w-3.5 h-3.5 text-[var(--wx-muted)] absolute left-2.5 top-2.5 pointer-events-none" />
         <input
           ref="searchInputRef"
           v-model="search"
           type="search"
           placeholder="搜索聊天或智能体 (Ctrl+K)"
-          class="w-full h-8 pl-8 pr-2.5 rounded-[5px] bg-[#E2E2E2]/80 dark:bg-[#262626] text-xs text-[var(--wx-ink)] placeholder:text-[var(--wx-muted)] focus:outline-none focus:bg-[var(--wx-surface)] focus:ring-1 focus:ring-[#07C160]/50 transition"
+          class="w-full h-8.5 pl-8 pr-2.5 rounded-lg bg-black/[0.045] dark:bg-white/[0.06] border border-transparent text-xs text-[var(--wx-ink)] placeholder:text-[var(--wx-muted)] focus:outline-none focus:bg-[var(--wx-surface)] focus:border-[#07C160]/45 focus:ring-2 focus:ring-[#07C160]/15 transition"
         />
       </div>
       <div class="relative" @click.stop>
@@ -148,13 +148,13 @@ defineExpose({ focusSearch: () => searchInputRef.value?.focus() });
           type="button"
           @click="showPlusMenu = !showPlusMenu"
           title="新建聊天或添加 AI"
-          class="w-8 h-8 rounded-[5px] bg-[#E2E2E2]/80 dark:bg-[#262626] hover:bg-[#D5D5D5] dark:hover:bg-[#333333] flex items-center justify-center text-[var(--wx-ink-secondary)] transition cursor-pointer"
+          class="w-8.5 h-8.5 rounded-lg bg-black/[0.045] dark:bg-white/[0.06] hover:bg-[#07C160]/14 hover:text-[#07C160] flex items-center justify-center text-[var(--wx-ink-secondary)] transition cursor-pointer"
         >
           <Plus class="w-4 h-4" />
         </button>
         <div
           v-if="showPlusMenu"
-          class="absolute right-0 top-10 w-48 py-1.5 rounded-lg bg-[var(--wx-surface)] shadow-xl border border-[var(--wx-border)] z-40 text-xs"
+          class="absolute right-0 top-10.5 w-48 py-1.5 rounded-xl bg-[var(--wx-surface)] shadow-[var(--wx-shadow-float)] border border-[var(--wx-border)] wx-modal-in z-40 text-xs"
         >
           <button
             type="button"
@@ -217,9 +217,9 @@ defineExpose({ focusSearch: () => searchInputRef.value?.focus() });
     </div>
 
     <!-- Session Items & Global Message Search Results -->
-    <div class="flex-1 overflow-y-auto">
-      <div v-if="search.trim() && (globalHits.length || searchingGlobal)" class="border-b border-[var(--wx-border)] pb-1">
-        <div class="px-3 pt-2.5 pb-1 text-[11px] font-medium text-[var(--wx-muted)]">
+    <div class="flex-1 overflow-y-auto py-1.5">
+      <div v-if="search.trim() && (globalHits.length || searchingGlobal)" class="border-b border-[var(--wx-border)] pb-1.5 mb-1">
+        <div class="px-3.5 pt-2 pb-1 text-[11px] font-medium text-[var(--wx-muted)]">
           {{ searchingGlobal ? '正在搜索全部聊天记录…' : `聊天记录匹配 (${globalHits.length})` }}
         </div>
         <button
@@ -227,7 +227,7 @@ defineExpose({ focusSearch: () => searchInputRef.value?.focus() });
           :key="hit.id"
           type="button"
           @click="emit('select', hit.thread_id, hit.id); search = ''"
-          class="w-full px-3 py-2 text-left hover:bg-[var(--wx-list-hover)] space-y-0.5 cursor-pointer"
+          class="w-[calc(100%-16px)] mx-2 px-2.5 py-2 rounded-xl text-left hover:bg-[var(--wx-list-hover)] space-y-0.5 transition cursor-pointer"
         >
           <div class="flex items-center justify-between text-[11px]">
             <span class="font-medium text-[var(--wx-ink)] truncate">{{ hit.thread_title }}</span>
@@ -245,7 +245,7 @@ defineExpose({ focusSearch: () => searchInputRef.value?.focus() });
           v-if="!search && me.kind === 'owner'"
           type="button"
           @click="emit('add-ai')"
-          class="px-3.5 py-2 rounded-lg bg-[#07C160] hover:bg-[#06AD56] text-white text-xs font-medium cursor-pointer"
+          class="px-4 py-2 rounded-xl wx-btn-primary text-xs font-medium cursor-pointer"
         >
           + 添加第一个 AI 好友
         </button>
@@ -257,12 +257,12 @@ defineExpose({ focusSearch: () => searchInputRef.value?.focus() });
         type="button"
         @click="emit('select', thread.id)"
         @contextmenu="openContextMenu($event, thread)"
-        class="w-full px-3 py-2.5 flex items-center gap-3 text-left transition-colors relative cursor-pointer"
+        class="w-[calc(100%-16px)] mx-2 my-0.5 px-2.5 py-2.5 rounded-xl flex items-center gap-3 text-left transition-all duration-150 relative cursor-pointer"
         :class="[
           thread.id === selectedId
-            ? 'bg-[var(--wx-list-selected)]'
+            ? 'bg-[var(--wx-list-selected)] shadow-[var(--wx-shadow-xs)] ring-1 ring-[var(--wx-list-selected-ring)]'
             : thread.pinned
-              ? 'bg-[var(--wx-list-pinned)] hover:bg-[var(--wx-list-hover)]'
+              ? 'bg-[var(--wx-list-pinned)]/75 hover:bg-[var(--wx-list-hover)]'
               : 'hover:bg-[var(--wx-list-hover)]'
         ]"
       >
@@ -316,45 +316,50 @@ defineExpose({ focusSearch: () => searchInputRef.value?.focus() });
     </div>
 
     <!-- Compact Connection Status Footer -->
-    <div class="h-8 px-3 border-t border-[var(--wx-border)] flex items-center justify-between text-[11px] text-[var(--wx-muted)] shrink-0">
-      <div class="flex items-center gap-1.5">
-        <span class="w-2 h-2 rounded-full" :class="realtimeConnected ? 'bg-[#07C160]' : 'bg-amber-400'" />
+    <div class="h-9 px-3.5 border-t border-[var(--wx-border)] flex items-center justify-between text-[11px] text-[var(--wx-muted)] shrink-0 bg-[var(--wx-surface-subtle)]/60">
+      <div class="flex items-center gap-2">
+        <span class="relative flex h-2 w-2">
+          <span v-if="realtimeConnected" class="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#07C160] opacity-50" />
+          <span class="relative inline-flex rounded-full h-2 w-2" :class="realtimeConnected ? 'bg-[#07C160]' : 'bg-amber-400'" />
+        </span>
         <span>{{ realtimeConnected ? '实时通道已连接' : '轮询同步中' }}</span>
       </div>
-      <label class="flex items-center gap-1 cursor-pointer hover:text-[var(--wx-ink)]">
-        <input v-model="showArchived" type="checkbox" class="accent-[#07C160] w-3 h-3" />
+      <label class="flex items-center gap-1.5 cursor-pointer hover:text-[var(--wx-ink)] transition">
+        <input v-model="showArchived" type="checkbox" class="accent-[#07C160] w-3 h-3 rounded" />
         <span>已归档</span>
       </label>
     </div>
 
     <!-- Right-Click Context Menu -->
-    <div
-      v-if="contextMenu"
-      :style="{ left: contextMenu.x + 'px', top: contextMenu.y + 'px' }"
-      class="fixed z-50 w-40 py-1 rounded-lg bg-[var(--wx-surface)] shadow-xl border border-[var(--wx-border)] text-xs"
-      @click.stop
-    >
-      <button
-        type="button"
-        @click="emit('toggle-pin', contextMenu.thread); contextMenu = null"
-        class="w-full px-3.5 py-2 text-left hover:bg-[var(--wx-list-hover)] text-[var(--wx-ink)] cursor-pointer"
+    <Teleport to="body">
+      <div
+        v-if="contextMenu"
+        :style="{ left: contextMenu.x + 'px', top: contextMenu.y + 'px' }"
+        class="fixed z-[70] w-40 py-1.5 rounded-xl bg-[var(--wx-surface)] shadow-[var(--wx-shadow-float)] border border-[var(--wx-border)] wx-modal-in text-xs"
+        @click.stop
       >
-        {{ contextMenu.thread.pinned ? '取消置顶' : '置顶聊天' }}
-      </button>
-      <button
-        type="button"
-        @click="emit('toggle-mute', contextMenu.thread); contextMenu = null"
-        class="w-full px-3.5 py-2 text-left hover:bg-[var(--wx-list-hover)] text-[var(--wx-ink)] cursor-pointer"
-      >
-        {{ contextMenu.thread.muted ? '开启消息提醒' : '消息免打扰' }}
-      </button>
-      <button
-        type="button"
-        @click="emit('toggle-archive', contextMenu.thread); contextMenu = null"
-        class="w-full px-3.5 py-2 text-left hover:bg-[var(--wx-list-hover)] text-[var(--wx-ink)] cursor-pointer"
-      >
-        {{ contextMenu.thread.archived ? '移出归档' : '归档会话' }}
-      </button>
-    </div>
+        <button
+          type="button"
+          @click="emit('toggle-pin', contextMenu.thread); contextMenu = null"
+          class="w-full px-3.5 py-2 text-left hover:bg-[var(--wx-list-hover)] text-[var(--wx-ink)] cursor-pointer"
+        >
+          {{ contextMenu.thread.pinned ? '取消置顶' : '置顶聊天' }}
+        </button>
+        <button
+          type="button"
+          @click="emit('toggle-mute', contextMenu.thread); contextMenu = null"
+          class="w-full px-3.5 py-2 text-left hover:bg-[var(--wx-list-hover)] text-[var(--wx-ink)] cursor-pointer"
+        >
+          {{ contextMenu.thread.muted ? '开启消息提醒' : '消息免打扰' }}
+        </button>
+        <button
+          type="button"
+          @click="emit('toggle-archive', contextMenu.thread); contextMenu = null"
+          class="w-full px-3.5 py-2 text-left hover:bg-[var(--wx-list-hover)] text-[var(--wx-ink)] cursor-pointer"
+        >
+          {{ contextMenu.thread.archived ? '移出归档' : '归档会话' }}
+        </button>
+      </div>
+    </Teleport>
   </aside>
 </template>

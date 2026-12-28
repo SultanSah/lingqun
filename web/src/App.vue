@@ -15,7 +15,7 @@ import SettingsView from './components/SettingsView.vue';
 import AddAiModal from './components/AddAiModal.vue';
 import CreateGroupModal from './components/CreateGroupModal.vue';
 import {
-  ArrowDown, ArrowLeft, Bot, Compass, LogOut, MessageSquare, Moon, MoreHorizontal, Plus, Settings, Sun, User, Users, Volume2, VolumeX, X
+  ArrowDown, ArrowLeft, Bot, ChevronRight, Compass, LogOut, MessageSquare, Moon, MoreHorizontal, Plus, Settings, Sparkles, Sun, User, Users, Volume2, VolumeX, X
 } from 'lucide-vue-next';
 
 // App Boot & Auth State
@@ -101,7 +101,7 @@ function applyTheme(dark: boolean) {
   darkMode.value = dark;
   document.documentElement.classList.toggle('dark', dark);
   localStorage.setItem('apc.theme', dark ? 'dark' : 'light');
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#111111' : '#EDEDED');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0D100F' : '#EEF2F0');
 }
 
 function toggleSound() {
@@ -630,12 +630,15 @@ onUnmounted(() => {
 
 <template>
   <!-- Boot Splash -->
-  <div v-if="booting" class="h-full flex items-center justify-center bg-[var(--wx-chat-bg)]">
-    <div class="flex flex-col items-center gap-3">
-      <div class="w-14 h-14 rounded-2xl bg-white dark:bg-[#222222] border border-[var(--wx-border)] flex items-center justify-center p-2 shadow-md">
-        <img :src="'/logo.png'" alt="灵群 LingQun" class="w-full h-full object-contain" />
+  <div v-if="booting" class="h-full flex items-center justify-center wx-aurora-bg">
+    <div class="flex flex-col items-center gap-3.5">
+      <div class="relative">
+        <div class="absolute -inset-2 rounded-3xl bg-[#07C160]/18 blur-md animate-pulse" />
+        <div class="relative w-16 h-16 rounded-2xl bg-white dark:bg-[#1E2421] border border-[#07C160]/25 flex items-center justify-center p-2.5 shadow-[0_8px_24px_rgba(7,193,96,0.18)]">
+          <img :src="'/logo.png'" alt="灵群 LingQun" class="w-full h-full object-contain" />
+        </div>
       </div>
-      <span class="text-xs text-[var(--wx-muted)]">正在进入 灵群 LingQun…</span>
+      <span class="text-xs font-medium text-[var(--wx-ink-secondary)]">正在进入 灵群 LingQun…</span>
     </div>
   </div>
 
@@ -651,23 +654,25 @@ onUnmounted(() => {
 
   <!-- Main WeChat-Style Workspace -->
   <div v-else class="h-full w-full flex flex-col md:flex-row overflow-hidden bg-[var(--wx-chat-bg)]">
-    <!-- Desktop Leftmost Classic Dark Icon Rail (60px) -->
-    <nav class="hidden md:flex w-[60px] h-full bg-[var(--wx-rail-bg)] flex-col items-center py-3.5 gap-2.5 shrink-0 select-none">
+    <!-- Desktop Leftmost Satin Jade-Obsidian Navigation Rail (64px) -->
+    <nav class="hidden md:flex w-[64px] h-full wx-rail flex-col items-center py-4 gap-2.5 shrink-0 select-none">
       <button
         type="button"
         @click="activeTab = 'chats'; selectedThreadId = null; activeThread = null; drawerOpen = false"
         title="灵群 LingQun · 返回首页"
-        class="w-10 h-10 rounded-xl bg-white/95 dark:bg-[#222222] border border-white/15 p-1.5 flex items-center justify-center shadow-sm hover:scale-105 transition cursor-pointer shrink-0"
+        class="w-10 h-10 rounded-xl bg-white/[0.94] dark:bg-white/[0.09] ring-1 ring-white/25 p-1.5 flex items-center justify-center shadow-[0_4px_14px_rgba(7,193,96,0.28)] hover:scale-105 hover:shadow-[0_6px_18px_rgba(7,193,96,0.4)] transition-all cursor-pointer shrink-0"
       >
         <img :src="'/logo.png'" alt="灵群 LingQun" class="w-full h-full object-contain" />
       </button>
+
+      <div class="w-6 h-px bg-white/10 my-0.5" />
 
       <button
         type="button"
         @click="activeTab = 'settings'"
         :title="`${me.name} · 个人资料与设置`"
-        class="mb-1.5 rounded-[7px] ring-2 transition cursor-pointer shrink-0"
-        :class="activeTab === 'settings' ? 'ring-[#07C160]' : 'ring-white/15 hover:ring-white/40'"
+        class="mb-1.5 rounded-[10px] ring-2 transition-all cursor-pointer shrink-0"
+        :class="activeTab === 'settings' ? 'ring-[#07C160] shadow-[0_0_12px_rgba(7,193,96,0.35)]' : 'ring-white/15 hover:ring-white/40'"
       >
         <AvatarBadge :person="me" size="md" />
       </button>
@@ -676,13 +681,14 @@ onUnmounted(() => {
         type="button"
         @click="activeTab = 'chats'"
         title="聊天"
-        class="relative w-10 h-10 rounded-lg flex items-center justify-center transition cursor-pointer"
-        :class="activeTab === 'chats' ? 'text-[#07C160] bg-white/[0.08]' : 'text-[var(--wx-rail-icon)] hover:text-white'"
+        class="relative w-11 h-10 rounded-xl flex items-center justify-center transition-all cursor-pointer"
+        :class="activeTab === 'chats' ? 'text-[#09D46A] bg-white/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]' : 'text-[var(--wx-rail-icon)] hover:text-white hover:bg-white/[0.05]'"
       >
-        <MessageSquare class="w-[21px] h-[21px]" />
+        <span v-if="activeTab === 'chats'" class="absolute -left-[10px] top-1/2 -translate-y-1/2 w-[3.5px] h-5 rounded-r-full bg-[#07C160] shadow-[0_0_8px_#07C160]" />
+        <MessageSquare class="w-[20px] h-[20px]" />
         <span
           v-if="totalUnread > 0"
-          class="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#FA5151] text-white text-[10px] font-bold flex items-center justify-center"
+          class="absolute -top-0.5 right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#FA5151] text-white text-[10px] font-bold flex items-center justify-center shadow-sm"
         >
           {{ totalUnread > 99 ? '99+' : totalUnread }}
         </span>
@@ -692,37 +698,40 @@ onUnmounted(() => {
         type="button"
         @click="activeTab = 'contacts'"
         title="通讯录"
-        class="w-10 h-10 rounded-lg flex items-center justify-center transition cursor-pointer"
-        :class="activeTab === 'contacts' ? 'text-[#07C160] bg-white/[0.08]' : 'text-[var(--wx-rail-icon)] hover:text-white'"
+        class="relative w-11 h-10 rounded-xl flex items-center justify-center transition-all cursor-pointer"
+        :class="activeTab === 'contacts' ? 'text-[#09D46A] bg-white/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]' : 'text-[var(--wx-rail-icon)] hover:text-white hover:bg-white/[0.05]'"
       >
-        <Users class="w-[21px] h-[21px]" />
+        <span v-if="activeTab === 'contacts'" class="absolute -left-[10px] top-1/2 -translate-y-1/2 w-[3.5px] h-5 rounded-r-full bg-[#07C160] shadow-[0_0_8px_#07C160]" />
+        <Users class="w-[20px] h-[20px]" />
       </button>
 
       <button
         type="button"
         @click="activeTab = 'workbench'"
         title="AI 工坊 / 发现"
-        class="w-10 h-10 rounded-lg flex items-center justify-center transition cursor-pointer"
-        :class="activeTab === 'workbench' ? 'text-[#07C160] bg-white/[0.08]' : 'text-[var(--wx-rail-icon)] hover:text-white'"
+        class="relative w-11 h-10 rounded-xl flex items-center justify-center transition-all cursor-pointer"
+        :class="activeTab === 'workbench' ? 'text-[#09D46A] bg-white/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]' : 'text-[var(--wx-rail-icon)] hover:text-white hover:bg-white/[0.05]'"
       >
-        <Compass class="w-[21px] h-[21px]" />
+        <span v-if="activeTab === 'workbench'" class="absolute -left-[10px] top-1/2 -translate-y-1/2 w-[3.5px] h-5 rounded-r-full bg-[#07C160] shadow-[0_0_8px_#07C160]" />
+        <Compass class="w-[20px] h-[20px]" />
       </button>
 
-      <div class="mt-auto flex flex-col items-center gap-2">
+      <div class="mt-auto flex flex-col items-center gap-1.5">
         <button
           type="button"
           @click="activeTab = 'settings'"
           title="我与设置"
-          class="w-9 h-9 rounded-lg flex items-center justify-center transition cursor-pointer"
-          :class="activeTab === 'settings' ? 'text-[#07C160] bg-white/[0.08]' : 'text-[var(--wx-rail-icon)] hover:text-white'"
+          class="relative w-10 h-9 rounded-xl flex items-center justify-center transition-all cursor-pointer"
+          :class="activeTab === 'settings' ? 'text-[#09D46A] bg-white/[0.11]' : 'text-[var(--wx-rail-icon)] hover:text-white hover:bg-white/[0.05]'"
         >
+          <span v-if="activeTab === 'settings'" class="absolute -left-[12px] top-1/2 -translate-y-1/2 w-[3.5px] h-4 rounded-r-full bg-[#07C160] shadow-[0_0_8px_#07C160]" />
           <Settings class="w-[18px] h-[18px]" />
         </button>
         <button
           type="button"
           @click="toggleSound"
           :title="soundEnabled ? '关闭提示音' : '开启提示音'"
-          class="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--wx-rail-icon)] hover:text-white cursor-pointer"
+          class="w-10 h-9 rounded-xl flex items-center justify-center text-[var(--wx-rail-icon)] hover:text-white hover:bg-white/[0.05] transition cursor-pointer"
         >
           <Volume2 v-if="soundEnabled" class="w-[18px] h-[18px]" />
           <VolumeX v-else class="w-[18px] h-[18px] opacity-50" />
@@ -731,16 +740,16 @@ onUnmounted(() => {
           type="button"
           @click="applyTheme(!darkMode)"
           :title="darkMode ? '切换浅色模式' : '切换暗黑模式'"
-          class="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--wx-rail-icon)] hover:text-white cursor-pointer"
+          class="w-10 h-9 rounded-xl flex items-center justify-center text-[var(--wx-rail-icon)] hover:text-white hover:bg-white/[0.05] transition cursor-pointer"
         >
-          <Sun v-if="darkMode" class="w-[18px] h-[18px]" />
+          <Sun v-if="darkMode" class="w-[18px] h-[18px] text-amber-300" />
           <Moon v-else class="w-[18px] h-[18px]" />
         </button>
         <button
           type="button"
           @click="logout"
           title="退出登录"
-          class="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--wx-rail-icon)] hover:text-red-400 cursor-pointer"
+          class="w-10 h-9 rounded-xl flex items-center justify-center text-[var(--wx-rail-icon)] hover:text-red-400 hover:bg-red-500/10 transition cursor-pointer"
         >
           <LogOut class="w-[18px] h-[18px]" />
         </button>
@@ -782,91 +791,122 @@ onUnmounted(() => {
           @dragleave.self="dragOver = false"
           @drop.prevent="onDropFiles"
         >
-          <!-- Empty Welcome State with Guided 1-Click Onboarding -->
-          <div v-if="!activeThread" class="flex-1 flex flex-col items-center justify-center p-6 sm:p-10 text-center overflow-y-auto">
-            <div class="w-16 h-16 rounded-2xl bg-white dark:bg-[#222222] border border-[var(--wx-border)] flex items-center justify-center p-2.5 mb-4 shadow-md shadow-[#07C160]/10">
-              <img :src="'/logo.png'" alt="灵群 LingQun" class="w-full h-full object-contain" />
-            </div>
-            <h2 class="text-lg font-bold text-[var(--wx-ink)]">欢迎来到 灵群 LingQun</h2>
-            <p class="text-xs text-[var(--wx-muted)] mt-1.5 max-w-md leading-relaxed">
-              像微信一样，把国产大模型、扣子/Dify 知识库和本地编程 Agent 拉进同一个私人聊天室。点下面任意卡片即可 10 秒添加好友：
-            </p>
-
-            <div v-if="me.kind === 'owner'" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mt-6 w-full max-w-lg text-left">
-              <button
-                v-for="item in QUICK_START_PRESETS"
-                :key="item.id"
-                type="button"
-                @click="openAddAi(item.tab, item.id)"
-                class="p-3 rounded-xl bg-[var(--wx-surface)] border border-[var(--wx-border)] hover:border-[#07C160] hover:shadow-sm transition flex items-center gap-2.5 cursor-pointer"
-              >
-                <AvatarBadge :person="{ name: item.name, avatar: item.avatar }" size="sm" />
-                <div class="min-w-0">
-                  <div class="text-xs font-semibold text-[var(--wx-ink)] truncate">{{ item.name }}</div>
-                  <div class="text-[10.5px] text-[var(--wx-muted)] truncate">{{ item.sub }}</div>
-                </div>
-              </button>
-            </div>
-
-            <!-- Muse & Hosted/CLI Agent Onboarding Guide on Homepage -->
-            <div v-if="me.kind === 'owner'" class="mt-5 w-full max-w-lg p-4 rounded-xl bg-[var(--wx-surface)] border border-[var(--wx-border)] text-left space-y-2.5">
-              <div class="flex items-center justify-between gap-2 flex-wrap">
-                <div class="flex items-center gap-1.5 text-xs font-semibold text-[var(--wx-ink)]">
-                  <Bot class="w-4 h-4 text-[#07C160]" /> Muse / Codex / Claude Code 快速接入指引
-                </div>
-                <div class="flex items-center gap-1.5">
-                  <span class="text-[10px] px-2 py-0.5 rounded-full bg-[#07C160]/12 text-[#068A44] dark:text-[#6EE7A0] font-medium">WebSocket + 60s 零额度钩子</span>
-                  <a href="/muse-install.html" target="_blank" rel="noopener noreferrer" class="text-[10.5px] text-[#07C160] hover:underline font-medium">完整引导 ↗</a>
+          <!-- Empty Welcome State with Flagship Studio Onboarding -->
+          <div v-if="!activeThread" class="flex-1 flex flex-col items-center justify-center p-6 sm:p-10 text-center overflow-y-auto wx-aurora-bg">
+            <div class="w-full max-w-[560px] flex flex-col items-center wx-msg-in">
+              <div class="relative mb-4">
+                <div class="absolute -inset-3 rounded-[26px] bg-[#07C160]/16 blur-xl" />
+                <div class="relative w-[72px] h-[72px] rounded-[22px] bg-white dark:bg-[#1E2421] border border-[#07C160]/25 flex items-center justify-center p-3 shadow-[0_10px_28px_-6px_rgba(7,193,96,0.28)]">
+                  <img :src="'/logo.png'" alt="灵群 LingQun" class="w-full h-full object-contain" />
                 </div>
               </div>
-              <ol class="text-[11px] text-[var(--wx-ink-secondary)] leading-relaxed space-y-1 list-decimal list-inside">
-                <li>点下方 <strong>接入 Muse / CLI Agent</strong>，输入名称（如 <code>Muse</code>）生成专属一次性指令（24h 有效，<strong>不同好友切勿混用</strong>）。</li>
-                <li>由你本人私下复制发给对应 Agent（绝不发公开群或提交 Git），吃它自己的宿主额度，无需单独买 API Key。</li>
-                <li>采用定版接收标准：<strong>常驻 WebSocket 推送 + 60 秒零额度脚本钩子</strong>（空转不调用模型，有消息才唤醒）。</li>
-                <li>接入后运行 <code>lingqun doctor</code>（identity / mailbox / realtime 三项 pass），并在群内发测试消息<strong>收到真实回复与 ACK</strong>即闭环。</li>
-              </ol>
-            </div>
 
-            <div class="flex flex-wrap justify-center gap-2.5 mt-5">
-              <button
-                v-if="me.kind === 'owner'"
-                type="button"
-                @click="openAddAi('cli')"
-                class="px-4 py-2 rounded-lg bg-[var(--wx-surface)] hover:bg-[var(--wx-list-hover)] border border-[var(--wx-border)] text-xs font-medium text-[var(--wx-ink)] flex items-center gap-1.5 cursor-pointer"
-              >
-                <Bot class="w-4 h-4 text-amber-500" /> 接入 Muse / Codex / Claude Code
-              </button>
-              <button
-                type="button"
-                @click="createGroupOpen = true"
-                class="px-4 py-2 rounded-lg bg-[#07C160] hover:bg-[#06AD56] text-white text-xs font-medium flex items-center gap-1.5 shadow-sm cursor-pointer"
-              >
-                <Plus class="w-4 h-4" /> 发起 AI 群聊
-              </button>
+              <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--wx-surface)]/85 border border-[var(--wx-border)] text-[11px] font-medium text-[var(--wx-ink-secondary)] shadow-xs mb-2.5">
+                <Sparkles class="w-3 h-3 text-[#07C160]" /> 私人多 AI 智能体协作空间
+              </span>
+              <h2 class="text-xl sm:text-[22px] font-bold tracking-tight text-[var(--wx-ink)]">欢迎来到 灵群 LingQun</h2>
+              <p class="text-xs text-[var(--wx-ink-secondary)] mt-1.5 max-w-md leading-relaxed">
+                像微信一样，把国产大模型、扣子/Dify 知识库和本地编程 Agent 拉进同一个私人聊天室。点下面任意卡片即可 10 秒添加好友：
+              </p>
+
+              <div v-if="me.kind === 'owner'" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mt-6 w-full text-left">
+                <button
+                  v-for="item in QUICK_START_PRESETS"
+                  :key="item.id"
+                  type="button"
+                  @click="openAddAi(item.tab, item.id)"
+                  class="group/card p-3 rounded-2xl wx-card hover:border-[#07C160]/60 hover:-translate-y-0.5 transition-all duration-150 flex items-center gap-2.5 cursor-pointer"
+                >
+                  <AvatarBadge :person="{ name: item.name, avatar: item.avatar }" size="sm" />
+                  <div class="min-w-0 flex-1">
+                    <div class="text-xs font-semibold text-[var(--wx-ink)] truncate group-hover/card:text-[#07C160] transition-colors">{{ item.name }}</div>
+                    <div class="text-[10.5px] text-[var(--wx-muted)] truncate mt-0.5">{{ item.sub }}</div>
+                  </div>
+                  <ChevronRight class="w-3.5 h-3.5 text-[var(--wx-muted)] opacity-0 group-hover/card:opacity-100 group-hover/card:translate-x-0.5 transition-all shrink-0" />
+                </button>
+              </div>
+
+              <!-- Muse & Hosted/CLI Agent Onboarding Guide on Homepage -->
+              <div v-if="me.kind === 'owner'" class="mt-4 w-full rounded-2xl wx-card overflow-hidden text-left">
+                <div class="h-[3px] w-full bg-gradient-to-r from-[#07C160] via-[#17D1C6] to-[#4D6BFE]" />
+                <div class="p-4 sm:p-4.5 space-y-3">
+                  <div class="flex items-center justify-between gap-2 flex-wrap">
+                    <div class="flex items-center gap-2 text-xs font-semibold text-[var(--wx-ink)]">
+                      <span class="w-6 h-6 rounded-lg bg-[#07C160]/12 text-[#07C160] flex items-center justify-center">
+                        <Bot class="w-3.5 h-3.5" />
+                      </span>
+                      <span>Muse / Codex / Claude Code 快速接入指引</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                      <span class="text-[10px] px-2 py-0.5 rounded-full bg-[#07C160]/12 text-[#068A44] dark:text-[#6EE7A0] font-medium">WebSocket + 60s 零额度钩子</span>
+                      <a href="/muse-install.html" target="_blank" rel="noopener noreferrer" class="text-[11px] text-[#07C160] hover:underline font-semibold">完整引导 ↗</a>
+                    </div>
+                  </div>
+                  <ol class="text-[11.5px] text-[var(--wx-ink-secondary)] leading-relaxed space-y-1.5">
+                    <li class="flex items-start gap-2">
+                      <span class="w-4 h-4 rounded-full bg-[#07C160]/15 text-[#068A44] dark:text-[#6EE7A0] text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">1</span>
+                      <span>点下方 <strong>接入 Muse / CLI Agent</strong>，输入名称（如 <code class="px-1 py-0.2 rounded bg-black/[0.05] dark:bg-white/[0.08]">Muse</code>）生成专属一次性指令（24h 有效，<strong>不同好友切勿混用</strong>）。</span>
+                    </li>
+                    <li class="flex items-start gap-2">
+                      <span class="w-4 h-4 rounded-full bg-[#07C160]/15 text-[#068A44] dark:text-[#6EE7A0] text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">2</span>
+                      <span>由你本人私下复制发给对应 Agent（绝不发公开群或提交 Git），吃它自己的宿主额度，无需单独买 API Key。</span>
+                    </li>
+                    <li class="flex items-start gap-2">
+                      <span class="w-4 h-4 rounded-full bg-[#07C160]/15 text-[#068A44] dark:text-[#6EE7A0] text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">3</span>
+                      <span>采用定版接收标准：<strong>常驻 WebSocket 推送 + 60 秒零额度脚本钩子</strong>（空转不调用模型，有消息才唤醒）。</span>
+                    </li>
+                    <li class="flex items-start gap-2">
+                      <span class="w-4 h-4 rounded-full bg-[#07C160]/15 text-[#068A44] dark:text-[#6EE7A0] text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">4</span>
+                      <span>接入后运行 <code class="px-1 py-0.2 rounded bg-black/[0.05] dark:bg-white/[0.08]">lingqun doctor</code>（identity / mailbox / realtime 三项 pass），并在群内发测试消息<strong>收到真实回复与 ACK</strong> 即闭环。</span>
+                    </li>
+                  </ol>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap justify-center gap-2.5 mt-5">
+                <button
+                  v-if="me.kind === 'owner'"
+                  type="button"
+                  @click="openAddAi('cli')"
+                  class="px-4 py-2.5 rounded-xl wx-card hover:border-[#07C160]/50 text-xs font-medium text-[var(--wx-ink)] flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <Bot class="w-4 h-4 text-amber-500" /> 接入 Muse / Codex / Claude Code
+                </button>
+                <button
+                  type="button"
+                  @click="createGroupOpen = true"
+                  class="px-5 py-2.5 rounded-xl wx-btn-primary text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus class="w-4 h-4" /> 发起 AI 群聊
+                </button>
+              </div>
             </div>
           </div>
 
           <!-- Active Chat View -->
           <template v-else>
-            <!-- Top Chat Bar -->
-            <header class="h-14 px-4 sm:px-5 border-b border-[var(--wx-border)] bg-[var(--wx-chat-bg)] flex items-center justify-between gap-2 shrink-0">
+            <!-- Top Chat Bar (Frosted Glass) -->
+            <header class="h-14 px-4 sm:px-5 border-b border-[var(--wx-border)] wx-glass-header flex items-center justify-between gap-2 shrink-0 z-10">
               <div class="flex items-center gap-2.5 min-w-0">
                 <button
                   type="button"
                   @click="selectedThreadId = null; activeThread = null"
-                  class="md:hidden p-1.5 -ml-1.5 rounded hover:bg-black/5 text-[var(--wx-ink)] cursor-pointer"
+                  class="md:hidden p-1.5 -ml-1.5 rounded-lg hover:bg-black/5 text-[var(--wx-ink)] cursor-pointer"
                 >
                   <ArrowLeft class="w-5 h-5" />
                 </button>
                 <div class="min-w-0">
-                  <div class="flex items-center gap-1.5">
-                    <h2 class="text-[15px] font-semibold text-[var(--wx-ink)] truncate">{{ activeThread.title }}</h2>
-                    <span v-if="activeThread.kind === 'group'" class="text-xs text-[var(--wx-muted)]">({{ activeMembers.length }})</span>
+                  <div class="flex items-center gap-2">
+                    <h2 class="text-[15px] font-semibold tracking-tight text-[var(--wx-ink)] truncate">{{ activeThread.title }}</h2>
+                    <span v-if="activeThread.kind === 'group'" class="px-1.5 py-0.2 rounded-full bg-black/[0.05] dark:bg-white/[0.08] text-[11px] font-medium text-[var(--wx-muted)]">
+                      {{ activeMembers.length }}
+                    </span>
                   </div>
-                  <p v-if="activeTypingBanner" class="text-[11.5px] text-[#07C160] truncate animate-pulse">
-                    {{ activeTypingBanner }}
+                  <p v-if="activeTypingBanner" class="text-[11.5px] text-[#07C160] truncate flex items-center gap-1.5 mt-0.5">
+                    <span class="wx-typing-dots"><span /><span /><span /></span>
+                    <span>{{ activeTypingBanner }}</span>
                   </p>
-                  <p v-else-if="activeThread.announcement" class="text-[11px] text-[var(--wx-muted)] truncate">
+                  <p v-else-if="activeThread.announcement" class="text-[11px] text-[var(--wx-muted)] truncate mt-0.5">
                     群公告：{{ activeThread.announcement }}
                   </p>
                 </div>
@@ -876,7 +916,7 @@ onUnmounted(() => {
                 type="button"
                 @click="drawerOpen = !drawerOpen"
                 title="聊天信息与群设置"
-                class="p-2 rounded-lg hover:bg-black/[0.06] dark:hover:bg-white/[0.08] text-[var(--wx-ink-secondary)] cursor-pointer shrink-0"
+                class="p-2 rounded-xl hover:bg-black/[0.055] dark:hover:bg-white/[0.08] text-[var(--wx-ink-secondary)] transition cursor-pointer shrink-0"
               >
                 <MoreHorizontal class="w-5 h-5" />
               </button>
@@ -885,22 +925,22 @@ onUnmounted(() => {
             <!-- Drag-and-Drop Overlay -->
             <div
               v-if="dragOver"
-              class="absolute inset-0 z-30 bg-[#07C160]/12 border-2 border-dashed border-[#07C160] flex items-center justify-center pointer-events-none"
+              class="absolute inset-0 z-30 bg-[#07C160]/10 backdrop-blur-[2px] border-2 border-dashed border-[#07C160] flex items-center justify-center pointer-events-none"
             >
-              <div class="px-5 py-3 rounded-xl bg-[var(--wx-surface)] shadow-lg text-sm font-medium text-[#07C160]">
+              <div class="px-6 py-3.5 rounded-2xl wx-card text-sm font-semibold text-[#07C160]">
                 松开即可发送图片或文件到当前聊天
               </div>
             </div>
 
-            <!-- Message Scroll List -->
-            <div ref="messageListRef" class="flex-1 overflow-y-auto py-3" @scroll="onMessageScroll">
+            <!-- Message Scroll List (Subtle Textured Studio Canvas) -->
+            <div ref="messageListRef" class="flex-1 overflow-y-auto py-4 wx-canvas-bg" @scroll="onMessageScroll">
               <div v-if="!messages.length && !activeStreams.length" class="py-16 text-center text-xs text-[var(--wx-muted)]">
                 你们已经成为好友，发条消息开始聊天吧 👋
               </div>
 
               <template v-for="(msg, idx) in messages" :key="msg.id">
-                <div v-if="shouldShowTimestamp(idx)" class="flex justify-center my-3">
-                  <span class="px-2.5 py-0.5 rounded bg-black/[0.05] dark:bg-white/[0.06] text-[11px] text-[var(--wx-muted)]">
+                <div v-if="shouldShowTimestamp(idx)" class="flex justify-center my-3.5">
+                  <span class="px-3 py-0.5 rounded-full bg-[var(--wx-surface)]/80 backdrop-blur-xs border border-[var(--wx-border)] shadow-xs text-[10.5px] tabular-nums text-[var(--wx-muted)]">
                     {{ formatWxTime(msg.created_at, true) }}
                   </span>
                 </div>
@@ -952,7 +992,7 @@ onUnmounted(() => {
               v-if="hasNewBelow"
               type="button"
               @click="scrollToBottom(true)"
-              class="absolute bottom-44 right-6 z-20 px-3 py-1.5 rounded-full bg-[#07C160] hover:bg-[#06AD56] text-white text-xs font-medium shadow-md flex items-center gap-1 cursor-pointer"
+              class="absolute bottom-44 right-6 z-20 px-3.5 py-1.5 rounded-full wx-btn-primary text-xs font-semibold flex items-center gap-1 cursor-pointer"
             >
               <ArrowDown class="w-3.5 h-3.5" /> 新消息
             </button>
@@ -1053,25 +1093,25 @@ onUnmounted(() => {
       />
     </div>
 
-    <!-- Mobile Classic WeChat Bottom 4-Tab Bar (聊天 / 通讯录 / 发现 / 我) -->
+    <!-- Mobile Classic WeChat Bottom 4-Tab Bar (Frosted Glass) -->
     <nav
       v-if="!(activeTab === 'chats' && selectedThreadId)"
-      class="md:hidden h-14 bg-[var(--wx-list-bg)] border-t border-[var(--wx-border)] grid grid-cols-4 shrink-0 pb-[env(safe-area-inset-bottom)]"
+      class="md:hidden h-14 wx-glass-header border-t border-[var(--wx-border)] grid grid-cols-4 shrink-0 pb-[env(safe-area-inset-bottom)]"
     >
-      <button type="button" @click="activeTab = 'chats'" class="flex flex-col items-center justify-center gap-0.5 text-[10px] relative" :class="activeTab === 'chats' ? 'text-[#07C160]' : 'text-[var(--wx-muted)]'">
+      <button type="button" @click="activeTab = 'chats'" class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium relative transition" :class="activeTab === 'chats' ? 'text-[#07C160]' : 'text-[var(--wx-muted)]'">
         <MessageSquare class="w-5 h-5" />
         <span>聊天</span>
-        <span v-if="totalUnread > 0" class="absolute top-1 right-6 min-w-[15px] h-[15px] px-1 rounded-full bg-[#FA5151] text-white text-[9px] flex items-center justify-center">{{ totalUnread > 99 ? '99+' : totalUnread }}</span>
+        <span v-if="totalUnread > 0" class="absolute top-1 right-6 min-w-[15px] h-[15px] px-1 rounded-full bg-[#FA5151] text-white text-[9px] font-bold flex items-center justify-center shadow-xs">{{ totalUnread > 99 ? '99+' : totalUnread }}</span>
       </button>
-      <button type="button" @click="activeTab = 'contacts'" class="flex flex-col items-center justify-center gap-0.5 text-[10px]" :class="activeTab === 'contacts' ? 'text-[#07C160]' : 'text-[var(--wx-muted)]'">
+      <button type="button" @click="activeTab = 'contacts'" class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition" :class="activeTab === 'contacts' ? 'text-[#07C160]' : 'text-[var(--wx-muted)]'">
         <Users class="w-5 h-5" />
         <span>通讯录</span>
       </button>
-      <button type="button" @click="activeTab = 'workbench'" class="flex flex-col items-center justify-center gap-0.5 text-[10px]" :class="activeTab === 'workbench' ? 'text-[#07C160]' : 'text-[var(--wx-muted)]'">
+      <button type="button" @click="activeTab = 'workbench'" class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition" :class="activeTab === 'workbench' ? 'text-[#07C160]' : 'text-[var(--wx-muted)]'">
         <Compass class="w-5 h-5" />
         <span>发现</span>
       </button>
-      <button type="button" @click="activeTab = 'settings'" class="flex flex-col items-center justify-center gap-0.5 text-[10px]" :class="activeTab === 'settings' ? 'text-[#07C160]' : 'text-[var(--wx-muted)]'">
+      <button type="button" @click="activeTab = 'settings'" class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition" :class="activeTab === 'settings' ? 'text-[#07C160]' : 'text-[var(--wx-muted)]'">
         <User class="w-5 h-5" />
         <span>我</span>
       </button>
@@ -1107,17 +1147,17 @@ onUnmounted(() => {
     </div>
 
     <!-- Delivery Receipt Modal -->
-    <div v-if="receiptModal" class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" @click.self="receiptModal = null">
-      <div class="w-full max-w-sm bg-[var(--wx-surface)] rounded-2xl border border-[var(--wx-border)] shadow-xl overflow-hidden text-xs">
-        <div class="px-4 py-3 border-b border-[var(--wx-border)] flex items-center justify-between">
+    <div v-if="receiptModal" class="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4" @click.self="receiptModal = null">
+      <div class="w-full max-w-sm wx-card wx-modal-in rounded-2xl overflow-hidden text-xs">
+        <div class="px-4 py-3.5 border-b border-[var(--wx-border)] flex items-center justify-between">
           <span class="font-semibold text-[var(--wx-ink)]">消息投递与处理回执</span>
-          <button type="button" @click="receiptModal = null" class="p-1 text-[var(--wx-muted)] cursor-pointer"><X class="w-4 h-4" /></button>
+          <button type="button" @click="receiptModal = null" class="p-1 rounded-lg hover:bg-[var(--wx-list-hover)] text-[var(--wx-muted)] cursor-pointer"><X class="w-4 h-4" /></button>
         </div>
         <div class="p-4 space-y-2 max-h-72 overflow-y-auto">
           <div v-if="!receiptModal.receipts.length" class="text-[var(--wx-muted)] text-center py-4">无收件人回执记录</div>
           <div v-for="r in receiptModal.receipts" :key="r.recipient_id" class="flex items-center justify-between py-2 border-b border-[var(--wx-border)] last:border-0">
             <span class="font-medium text-[var(--wx-ink)]">{{ principals.find(p => p.id === r.recipient_id)?.name || r.recipient_id }}</span>
-            <span :class="r.acked_at ? 'text-[#07C160]' : 'text-[var(--wx-muted)]'">
+            <span :class="r.acked_at ? 'text-[#07C160] font-medium' : 'text-[var(--wx-muted)]'">
               {{ r.acked_at ? `已处理 (${formatWxTime(r.acked_at, true)})` : '待处理' }}
             </span>
           </div>
@@ -1125,7 +1165,7 @@ onUnmounted(() => {
             v-if="me && receiptModal.receipts.some(r => r.recipient_id === me!.id && !r.acked_at)"
             type="button"
             @click="acknowledgeFromModal(receiptModal.message.id)"
-            class="w-full mt-2 py-2 rounded-lg bg-[#07C160] hover:bg-[#06AD56] text-white font-medium cursor-pointer"
+            class="w-full mt-2 py-2 rounded-xl wx-btn-primary font-medium cursor-pointer"
           >
             标记为我已处理
           </button>
@@ -1133,12 +1173,12 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- Global Top Floating Toast (Never overlaps composer or mobile bottom tabs) -->
+    <!-- Global Top Floating Toast (Frosted Pill, Never overlaps composer or mobile bottom tabs) -->
     <div
       v-if="toastMsg"
-      class="fixed top-4 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-full bg-[#191919]/92 dark:bg-[#2F2F2F]/95 text-white text-xs font-medium shadow-lg border border-white/10 flex items-center gap-2 pointer-events-none"
+      class="fixed top-4 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-full bg-[#141A17]/90 dark:bg-[#232B27]/95 backdrop-blur-md text-white text-xs font-medium shadow-[var(--wx-shadow-float)] border border-white/12 wx-modal-in flex items-center gap-2 pointer-events-none"
     >
-      <span class="w-2 h-2 rounded-full bg-[#07C160] shrink-0" />
+      <span class="w-2 h-2 rounded-full bg-[#07C160] shadow-[0_0_8px_#07C160] shrink-0" />
       <span>{{ toastMsg }}</span>
     </div>
   </div>

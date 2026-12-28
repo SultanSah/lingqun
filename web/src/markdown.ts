@@ -53,7 +53,7 @@ const renderer = {
     }
     const label = escapeHtml(cleanLang || 'text');
     const encoded = encodeURIComponent(text);
-    return `<div class="wx-code-wrap"><div class="wx-code-header"><span>${label}</span><button type="button" class="wx-code-copy" data-copy-code="${encoded}">复制</button></div><pre><code>${highlighted}</code></pre></div>`;
+    return `<div class="wx-code-wrap"><div class="wx-code-header"><span class="wx-code-lang"><span class="wx-code-dots"><i></i><i></i><i></i></span>${label}</span><button type="button" class="wx-code-copy" data-copy-code="${encoded}">复制</button></div><pre><code>${highlighted}</code></pre></div>`;
   },
   link({ href, title, text }: { href: string; title?: string | null; text: string }) {
     const safeHref = /^https?:\/\//i.test(href || '') ? escapeHtml(href) : '#';

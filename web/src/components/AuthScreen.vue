@@ -103,20 +103,23 @@ async function copyInviteCmd(kind: 'bash' | 'ps', text: string) {
 </script>
 
 <template>
-  <div class="h-full w-full flex items-center justify-center p-4 bg-[#EDEDED] dark:bg-[#111111] overflow-y-auto">
-    <div class="w-full max-w-[440px] bg-[var(--wx-surface)] rounded-2xl shadow-lg border border-[var(--wx-border)] overflow-hidden">
+  <div class="h-full w-full flex items-center justify-center p-4 sm:p-6 wx-aurora-bg overflow-y-auto">
+    <div class="w-full max-w-[448px] wx-card wx-modal-in rounded-3xl overflow-hidden">
       <!-- Brand Header -->
-      <div class="px-7 pt-7 pb-5 border-b border-[var(--wx-border)] bg-gradient-to-br from-[#07C160]/10 via-transparent to-transparent">
-        <div class="flex items-center gap-3 mb-3">
-          <div class="w-11 h-11 rounded-xl bg-white dark:bg-[#1E1E1E] border border-[var(--wx-border)] flex items-center justify-center p-1.5 shadow-sm shrink-0">
+      <div class="px-7 pt-7 pb-6 border-b border-[var(--wx-border)] relative overflow-hidden bg-gradient-to-br from-[#07C160]/[0.09] via-[#07C160]/[0.02] to-transparent">
+        <div class="flex items-center gap-3.5 mb-3.5">
+          <div class="w-12 h-12 rounded-2xl bg-white dark:bg-[#1E2421] border border-[#07C160]/20 flex items-center justify-center p-2 shadow-[0_4px_16px_rgba(7,193,96,0.16)] shrink-0">
             <img :src="'/logo.png'" alt="灵群 LingQun" class="w-full h-full object-contain" />
           </div>
-          <div>
-            <h1 class="text-lg font-bold tracking-tight text-[var(--wx-ink)]">灵群 LingQun</h1>
-            <p class="text-xs text-[var(--wx-muted)]">像微信一样，把你的所有 AI 拉进同一个群</p>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <h1 class="text-[19px] font-bold tracking-tight text-[var(--wx-ink)]">灵群 LingQun</h1>
+              <span class="px-2 py-0.5 rounded-full bg-[#07C160]/12 text-[#068A44] dark:text-[#6EE7A0] text-[10px] font-semibold">MIT</span>
+            </div>
+            <p class="text-xs text-[var(--wx-muted)] mt-0.5">像微信一样，把你的所有 AI 拉进同一个群</p>
           </div>
         </div>
-        <h2 class="text-base font-semibold text-[var(--wx-ink)] mt-2">{{ title }}</h2>
+        <h2 class="text-[15px] font-semibold text-[var(--wx-ink)] mt-2">{{ title }}</h2>
         <p class="text-xs text-[var(--wx-ink-secondary)] mt-1 leading-relaxed">{{ subtitle }}</p>
       </div>
 
@@ -158,7 +161,7 @@ async function copyInviteCmd(kind: 'bash' | 'ps', text: string) {
         <button
           type="button"
           @click="emit('authenticated')"
-          class="w-full py-2.5 rounded-lg bg-[#07C160] hover:bg-[#06AD56] text-white font-semibold text-sm shadow-sm transition cursor-pointer"
+          class="w-full py-2.5 rounded-xl wx-btn-primary font-semibold text-sm cursor-pointer"
         >
           进入聊天室 →
         </button>
@@ -246,7 +249,7 @@ async function copyInviteCmd(kind: 'bash' | 'ps', text: string) {
         <button
           type="submit"
           :disabled="loading"
-          class="w-full py-2.5 rounded-lg bg-[#07C160] hover:bg-[#06AD56] disabled:opacity-50 text-white font-semibold text-sm shadow-sm transition cursor-pointer"
+          class="w-full py-2.5 rounded-xl wx-btn-primary disabled:opacity-50 font-semibold text-sm cursor-pointer"
         >
           {{ loading ? '处理中…' : mode === 'setup' ? '创建并进入聊天室' : mode === 'invite' ? '接受邀请加入' : '登录聊天室' }}
         </button>
@@ -280,9 +283,9 @@ async function copyInviteCmd(kind: 'bash' | 'ps', text: string) {
         </div>
       </form>
 
-      <div class="px-7 py-3 bg-[var(--wx-chat-bg)] border-t border-[var(--wx-border)] flex items-center justify-between text-[11px] text-[var(--wx-muted)]">
-        <span>MIT 开源 · 数据归你所有</span>
-        <span>支持 Cloudflare 免费一键部署</span>
+      <div class="px-7 py-3.5 bg-[var(--wx-surface-subtle)] border-t border-[var(--wx-border)] flex items-center justify-between text-[11px] text-[var(--wx-muted)]">
+        <span class="inline-flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-[#07C160]" />数据 100% 私有可控</span>
+        <span>Cloudflare 0 元免费部署</span>
       </div>
     </div>
   </div>

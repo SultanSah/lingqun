@@ -3,8 +3,9 @@ import { computed, nextTick, ref, watch } from 'vue';
 import type { AttachmentRef, Message, Principal, Thread } from '../types';
 import { uploadAttachment } from '../api';
 import { formatFileSize } from '../utils';
+import { resolveAvatar } from '../avatars';
 import AvatarBadge from './AvatarBadge.vue';
-import { AtSign, FileText, Image as ImageIcon, Mic, MicOff, Paperclip, Search, Smile, X } from 'lucide-vue-next';
+import { AtSign, FileText, Image as ImageIcon, Mic, MicOff, Paperclip, Search, SendHorizontal, Smile, X } from 'lucide-vue-next';
 
 const props = defineProps<{
   thread: Thread;
@@ -258,52 +259,52 @@ defineExpose({ handleFiles, focus: () => textareaRef.value?.focus() });
 </script>
 
 <template>
-  <div class="relative border-t border-[var(--wx-border)] bg-[var(--wx-input-bg)] flex flex-col shrink-0">
+  <div class="relative border-t border-[var(--wx-border)] bg-[var(--wx-input-bg)] flex flex-col shrink-0 shadow-[0_-4px_18px_-8px_rgba(12,24,18,0.06)]">
     <!-- @Mention Popup -->
     <div
       v-if="mentionOpen && mentionCandidates.length"
-      class="absolute bottom-full left-3 mb-1.5 w-64 max-h-60 overflow-y-auto rounded-xl bg-[var(--wx-surface)] shadow-xl border border-[var(--wx-border)] p-1.5 z-30"
+      class="absolute bottom-full left-3 mb-2 w-64 max-h-60 overflow-y-auto rounded-2xl bg-[var(--wx-surface)] shadow-[var(--wx-shadow-float)] border border-[var(--wx-border)] wx-modal-in p-1.5 z-30"
     >
-      <div class="px-2.5 py-1 text-[11px] text-[var(--wx-muted)]">选择要 @ 的群成员</div>
+      <div class="px-2.5 py-1 text-[11px] font-medium text-[var(--wx-muted)]">选择要 @ 的群成员</div>
       <button
         v-for="(person, idx) in mentionCandidates"
         :key="person.id"
         type="button"
         @mousedown.prevent="chooseMention(person)"
-        class="w-full px-2.5 py-2 rounded-lg flex items-center gap-2.5 text-left text-xs cursor-pointer"
-        :class="idx === mentionIndex ? 'bg-[#07C160]/15 text-[#068A44] dark:text-[#6EE7A0]' : 'hover:bg-[var(--wx-list-hover)] text-[var(--wx-ink)]'"
+        class="w-full px-2.5 py-2 rounded-xl flex items-center gap-2.5 text-left text-xs transition cursor-pointer"
+        :class="idx === mentionIndex ? 'bg-[#07C160]/14 text-[#068A44] dark:text-[#6EE7A0]' : 'hover:bg-[var(--wx-list-hover)] text-[var(--wx-ink)]'"
       >
         <AvatarBadge :person="person" size="xs" />
         <span class="font-medium truncate flex-1">{{ person.name }}</span>
-        <span class="text-[10px] text-[var(--wx-muted)]">{{ person.kind === 'agent' ? 'AI' : '成员' }}</span>
+        <span class="text-[10px] px-1.5 py-0.2 rounded bg-black/[0.04] dark:bg-white/[0.08] text-[var(--wx-muted)]">{{ person.kind === 'agent' ? 'AI' : '成员' }}</span>
       </button>
     </div>
 
     <!-- Emoji Picker -->
     <div
       v-if="showEmoji"
-      class="absolute bottom-full left-3 mb-1.5 p-2.5 rounded-xl bg-[var(--wx-surface)] shadow-xl border border-[var(--wx-border)] grid grid-cols-8 gap-1 z-30"
+      class="absolute bottom-full left-3 mb-2 p-2.5 rounded-2xl bg-[var(--wx-surface)] shadow-[var(--wx-shadow-float)] border border-[var(--wx-border)] wx-modal-in grid grid-cols-8 gap-1 z-30"
     >
       <button
         v-for="e in EMOJIS"
         :key="e"
         type="button"
         @click="insertEmoji(e)"
-        class="w-8 h-8 rounded hover:bg-[var(--wx-list-hover)] text-lg flex items-center justify-center cursor-pointer"
+        class="w-8 h-8 rounded-lg hover:bg-[var(--wx-list-hover)] hover:scale-110 transition text-lg flex items-center justify-center cursor-pointer"
       >
         {{ e }}
       </button>
     </div>
 
-    <!-- Toolbar Row (WeChat Classic Top Icons) -->
-    <div class="h-10 px-3 sm:px-4 flex items-center gap-1 text-[var(--wx-ink-secondary)]">
-      <button type="button" @click="showEmoji = !showEmoji" title="表情" class="p-1.5 rounded hover:bg-black/[0.06] dark:hover:bg-white/[0.08] cursor-pointer">
+    <!-- Toolbar Row (WeChat Classic Top Icons, Refined Wells) -->
+    <div class="h-10.5 px-3 sm:px-4 flex items-center gap-1 text-[var(--wx-ink-secondary)]">
+      <button type="button" @click="showEmoji = !showEmoji" title="表情" class="p-1.5 rounded-lg hover:bg-black/[0.055] dark:hover:bg-white/[0.08] hover:text-[var(--wx-ink)] transition cursor-pointer">
         <Smile class="w-[18px] h-[18px]" />
       </button>
-      <button type="button" @click="imageInputRef?.click()" title="发送图片（也可直接 Ctrl+V 粘贴截图）" class="p-1.5 rounded hover:bg-black/[0.06] dark:hover:bg-white/[0.08] cursor-pointer">
+      <button type="button" @click="imageInputRef?.click()" title="发送图片（也可直接 Ctrl+V 粘贴截图）" class="p-1.5 rounded-lg hover:bg-black/[0.055] dark:hover:bg-white/[0.08] hover:text-[var(--wx-ink)] transition cursor-pointer">
         <ImageIcon class="w-[18px] h-[18px]" />
       </button>
-      <button type="button" @click="fileInputRef?.click()" title="发送文件（最大 1.5 MB）" class="p-1.5 rounded hover:bg-black/[0.06] dark:hover:bg-white/[0.08] cursor-pointer">
+      <button type="button" @click="fileInputRef?.click()" title="发送文件（最大 1.5 MB）" class="p-1.5 rounded-lg hover:bg-black/[0.055] dark:hover:bg-white/[0.08] hover:text-[var(--wx-ink)] transition cursor-pointer">
         <Paperclip class="w-[18px] h-[18px]" />
       </button>
       <button
@@ -311,7 +312,7 @@ defineExpose({ handleFiles, focus: () => textareaRef.value?.focus() });
         type="button"
         @click="insertAtSymbol"
         title="@ 指定 AI 或成员回复"
-        class="p-1.5 rounded hover:bg-black/[0.06] dark:hover:bg-white/[0.08] cursor-pointer"
+        class="p-1.5 rounded-lg hover:bg-black/[0.055] dark:hover:bg-white/[0.08] hover:text-[var(--wx-ink)] transition cursor-pointer"
       >
         <AtSign class="w-[18px] h-[18px]" />
       </button>
@@ -319,13 +320,13 @@ defineExpose({ handleFiles, focus: () => textareaRef.value?.focus() });
         type="button"
         @click="toggleVoiceInput"
         :title="recording ? '停止语音输入' : '中文语音转文字'"
-        class="p-1.5 rounded hover:bg-black/[0.06] dark:hover:bg-white/[0.08] cursor-pointer"
-        :class="recording ? 'text-[#FA5151] bg-red-500/10' : ''"
+        class="p-1.5 rounded-lg hover:bg-black/[0.055] dark:hover:bg-white/[0.08] transition cursor-pointer"
+        :class="recording ? 'text-[#FA5151] bg-red-500/12 ring-1 ring-red-500/25' : 'hover:text-[var(--wx-ink)]'"
       >
         <MicOff v-if="recording" class="w-[18px] h-[18px]" />
         <Mic v-else class="w-[18px] h-[18px]" />
       </button>
-      <button type="button" @click="emit('open-search')" title="搜索聊天记录" class="p-1.5 rounded hover:bg-black/[0.06] dark:hover:bg-white/[0.08] cursor-pointer ml-auto">
+      <button type="button" @click="emit('open-search')" title="搜索聊天记录" class="p-1.5 rounded-lg hover:bg-black/[0.055] dark:hover:bg-white/[0.08] hover:text-[var(--wx-ink)] transition cursor-pointer ml-auto">
         <Search class="w-[17px] h-[17px]" />
       </button>
 
@@ -359,19 +360,20 @@ defineExpose({ handleFiles, focus: () => textareaRef.value?.focus() });
       <span v-if="uploading" class="text-xs text-[var(--wx-muted)]">正在压缩上传…</span>
     </div>
 
-    <!-- Quick @AI Pill Strip in Group Chats (1-click mention, zero friction!) -->
-    <div v-if="groupAiMembers.length" class="px-3 sm:px-4 pb-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-      <span class="text-[10.5px] text-[var(--wx-muted)] shrink-0">点名:</span>
+    <!-- Quick @AI Pill Strip in Group Chats (1-click mention, color-coded dot!) -->
+    <div v-if="groupAiMembers.length" class="px-3.5 sm:px-4 pb-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+      <span class="text-[10.5px] font-medium text-[var(--wx-muted)] shrink-0">点名:</span>
       <button
         v-for="ag in groupAiMembers"
         :key="ag.id"
         type="button"
         @click="quickMentionAgent(ag)"
-        class="px-2 py-0.5 rounded-full text-[11px] border transition shrink-0 cursor-pointer flex items-center gap-1"
+        class="px-2.5 py-0.5 rounded-full text-[11px] border transition-all duration-150 shrink-0 cursor-pointer flex items-center gap-1.5"
         :class="resolvedMentions.includes(ag.id)
-          ? 'border-[#07C160] bg-[#07C160]/15 text-[#068A44] dark:text-[#6EE7A0] font-medium'
-          : 'border-[var(--wx-border)] bg-[var(--wx-surface)] text-[var(--wx-ink-secondary)] hover:border-[#07C160]/60'"
+          ? 'border-[#07C160] bg-[#07C160]/14 text-[#058842] dark:text-[#6EE7A0] font-semibold shadow-xs'
+          : 'border-[var(--wx-border)] bg-[var(--wx-surface)] text-[var(--wx-ink-secondary)] hover:border-[#07C160]/55 hover:text-[var(--wx-ink)]'"
       >
+        <span class="w-1.5 h-1.5 rounded-full shrink-0 ring-1 ring-black/10 dark:ring-white/20" :style="{ backgroundColor: resolveAvatar(ag).bg === '#1A1D26' ? '#F7DC88' : resolveAvatar(ag).bg }" />
         <span>@{{ ag.name }}</span>
       </button>
     </div>
@@ -396,14 +398,14 @@ defineExpose({ handleFiles, focus: () => textareaRef.value?.focus() });
       <div class="min-w-0 flex-1 flex items-center gap-2">
         <div
           v-if="replyingTo"
-          class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[var(--wx-quote-bg)] text-[11.5px] text-[var(--wx-ink-secondary)] max-w-full"
+          class="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[var(--wx-quote-bg)] border-l-2 border-[#07C160] text-[11.5px] text-[var(--wx-ink-secondary)] max-w-full"
         >
           <span class="truncate">回复 {{ replyAuthor }}：{{ typeof replyingTo.content === 'string' ? replyingTo.content : '[消息]' }}</span>
           <button type="button" @click="emit('cancel-reply')" class="hover:text-red-500 cursor-pointer shrink-0">
             <X class="w-3.5 h-3.5" />
           </button>
         </div>
-        <span v-else-if="resolvedMentions.length" class="text-[11px] text-[#07C160] truncate">
+        <span v-else-if="resolvedMentions.length" class="text-[11px] font-medium text-[#07C160] truncate">
           将精准唤醒：{{ resolvedMentions.map(id => members.find(m => m.id === id)?.name).filter(Boolean).join('、') }}
         </span>
         <span v-else class="text-[11px] text-[var(--wx-muted)] hidden sm:inline">
@@ -415,12 +417,13 @@ defineExpose({ handleFiles, focus: () => textareaRef.value?.focus() });
         type="button"
         @click="submit"
         :disabled="disabled || uploading || (!text.trim() && !attachments.length)"
-        class="px-5 py-1.5 rounded-[5px] text-[13px] font-medium transition cursor-pointer shrink-0"
+        class="px-4 py-1.5 rounded-lg text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer shrink-0"
         :class="(!text.trim() && !attachments.length) || disabled
-          ? 'bg-[#E5E5E5] dark:bg-[#2A2A2A] text-[#A8A8A8] cursor-not-allowed'
-          : 'bg-[#07C160] hover:bg-[#06AD56] text-white shadow-xs'"
+          ? 'bg-black/[0.06] dark:bg-white/[0.08] text-[var(--wx-muted)] cursor-not-allowed'
+          : 'wx-btn-primary'"
       >
-        发送
+        <span>发送</span>
+        <SendHorizontal class="w-3.5 h-3.5" />
       </button>
     </div>
   </div>
