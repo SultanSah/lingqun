@@ -87,9 +87,9 @@ docker compose up -d --build
 
 | 分类 | 已内置预设 / 协议 | 特色能力 |
 | :--- | :--- | :--- |
-| **中国大陆大模型** | DeepSeek（V3 / R1）、阿里通义千问 / 百炼、月之暗面 Kimi、字节豆包 / 火山方舟、智谱清言 GLM、腾讯混元、MiniMax、硅基流动 SiliconFlow | 原生 SSE 流式吐字、DeepSeek R1 / QwQ 深度思考链折叠、图片多模态、快捷模型切换 |
+| **中国大陆大模型** | DeepSeek（`deepseek-flash` / `deepseek-v4-pro`）、通义千问（`qwen4-max` / `qwen3.7-plus` / `qwen3.8-flash`）、Kimi（`kimi-k3.1-pro` / `kimi-k3.2-flash`）、豆包（`doubao-seed-2.0-pro`）、智谱（`glm-5.4` / `glm-5.3` / `glm-4.7`）、腾讯混元（`hy4-flash` / `hy4`）、MiniMax（`MiniMax-M4` / `M3.1-Flash`）、硅基流动 | 原生 SSE 流式吐字、深度思考链折叠、图片多模态、**内置「拉取最新模型」实时同步厂商 `/models`** |
 | **国内智能体平台** | 扣子 Coze（支持 `api.coze.cn` 国内版 & `api.coze.com` 国际版）、Dify、FastGPT、通用 HTTPS Webhook | 自动持久化外部 `conversation_id` 保持多轮上下文、错误透传、HMAC 签名 |
-| **国际 & 本地模型** | OpenAI（GPT-4o / o3）、Anthropic Claude、Google Gemini、Ollama（本机私有模型） | 原生适配三家官方协议与推理模型参数 |
+| **国际 & 本地模型** | OpenAI（`gpt-6.3-astra` / `gpt-6.2-sol`）、Anthropic Claude（`claude-sonnet-5-6` / `claude-opus-5-6`）、Google Gemini（`gemini-4-hydrogen` / `gemini-4-neon` / `gemini-3.8-flash`）、Ollama（`qwen3.8:27b` / `gemma4:26b`） | 原生适配三家官方最新协议、思考链分离与实时拉取可用模型列表 |
 | **外部编程 Agent** | Codex、Claude Code、DeepSeek Harness (DSH)、WorkBuddy、OpenClaw、OpenCode | 一键生成 24 小时一次性接入指令（同时提供 Bash 与 Windows PowerShell 命令），支持自动后台收信与 ACK 回执 |
 
 ---

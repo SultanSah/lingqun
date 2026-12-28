@@ -17,6 +17,8 @@ export interface BridgePreset {
   extra_fields?: { key: string; label: string; placeholder: string; required?: boolean }[];
 }
 
+// Verified active API model IDs (synced with official vendor documentation; users can also
+// click "拉取最新模型" in the UI to query live /models directly from their API key).
 export const BRIDGE_PRESETS: BridgePreset[] = [
   {
     id: 'deepseek',
@@ -25,9 +27,9 @@ export const BRIDGE_PRESETS: BridgePreset[] = [
     adapter_type: 'openai',
     avatar: 'preset:deepseek',
     base_url: 'https://api.deepseek.com/v1',
-    default_model: 'deepseek-chat',
-    models: ['deepseek-chat', 'deepseek-reasoner'],
-    description: '深度求索官方 API，支持 DeepSeek-V3 对话与 R1 深度思考折叠展示',
+    default_model: 'deepseek-flash',
+    models: ['deepseek-flash', 'deepseek-v4-pro'],
+    description: '深度求索官方 V4 / V4.1 系列（旧 deepseek-chat / reasoner 已下线），支持思考模式、多模态与 1M 上下文',
     key_placeholder: 'sk-...',
     key_help_url: 'https://platform.deepseek.com/api_keys',
     requires_secret: true
@@ -39,9 +41,9 @@ export const BRIDGE_PRESETS: BridgePreset[] = [
     adapter_type: 'openai',
     avatar: 'preset:qwen',
     base_url: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    default_model: 'qwen-plus',
-    models: ['qwen-max', 'qwen-plus', 'qwen-turbo', 'qwq-plus', 'qwen-coder-plus', 'qwen-vl-max'],
-    description: '阿里云百炼 OpenAI 兼容接口，支持通义千问全系列及 QwQ 推理模型',
+    default_model: 'qwen3.7-plus',
+    models: ['qwen4-max', 'qwen3.7-plus', 'qwen3.8-flash', 'qwen3-max', 'qwen-plus', 'qwen3-vl-plus'],
+    description: '阿里云百炼 DashScope 最新 Qwen4 / Qwen3.7 / Qwen3.8 系列，原生融合深度思考与多模态理解',
     key_placeholder: 'sk-...',
     key_help_url: 'https://bailian.console.aliyun.com/',
     requires_secret: true
@@ -53,9 +55,9 @@ export const BRIDGE_PRESETS: BridgePreset[] = [
     adapter_type: 'openai',
     avatar: 'preset:kimi',
     base_url: 'https://api.moonshot.cn/v1',
-    default_model: 'kimi-k2-0711-preview',
-    models: ['kimi-k2-0711-preview', 'moonshot-v1-8k', 'moonshot-v1-32k', 'moonshot-v1-128k'],
-    description: '月之暗面长上下文与 K2 旗舰模型，擅长长文档分析与中文写作',
+    default_model: 'kimi-k3.1-pro',
+    models: ['kimi-k3.1-pro', 'kimi-k3.1-pro-highspeed', 'kimi-k3.2-flash', 'kimi-k3'],
+    description: '月之暗面最新 K3 / K3.1 / K3.2 系列（旧 K2 系列已下线），支持 1M 上下文与视觉推理',
     key_placeholder: 'sk-...',
     key_help_url: 'https://platform.moonshot.cn/console/api-keys',
     requires_secret: true
@@ -67,9 +69,9 @@ export const BRIDGE_PRESETS: BridgePreset[] = [
     adapter_type: 'openai',
     avatar: 'preset:doubao',
     base_url: 'https://ark.cn-beijing.volces.com/api/v3',
-    default_model: 'doubao-1-5-pro-32k-250115',
-    models: ['doubao-1-5-pro-32k-250115', 'doubao-1-5-thinking-pro-250415', 'deepseek-r1-250120'],
-    description: '字节跳动火山方舟，可填模型 ID 或推理接入点 ID（ep-...）',
+    default_model: 'doubao-seed-2.0-pro',
+    models: ['doubao-seed-2.0-pro', 'doubao-seed-2.0-lite', 'doubao-seed-2.0-mini', 'doubao-seed-2.0-code', 'doubao-seed-1.8'],
+    description: '字节跳动火山方舟最新豆包 Seed 2.0 系列，支持直接填模型 ID 或推理接入点 ID（ep-...）',
     key_placeholder: '火山方舟 API Key',
     key_help_url: 'https://console.volcengine.com/ark',
     requires_secret: true
@@ -81,23 +83,23 @@ export const BRIDGE_PRESETS: BridgePreset[] = [
     adapter_type: 'openai',
     avatar: 'preset:zhipu',
     base_url: 'https://open.bigmodel.cn/api/paas/v4',
-    default_model: 'glm-4-plus',
-    models: ['glm-4-plus', 'glm-4-air', 'glm-4-flash', 'glm-z1-air'],
-    description: '智谱 AI 开放平台，GLM-4-Flash 可免费试用，适合作为群聊路由助手',
+    default_model: 'glm-5.4',
+    models: ['glm-5.4', 'glm-5.3', 'glm-5.3-flash', 'glm-4.7', 'glm-4.7-flash'],
+    description: '智谱开放平台最新 GLM-5.4 / 5.3 / 4.7 系列，支持 1M 上下文、视觉理解与交错思考',
     key_placeholder: '智谱 API Key',
     key_help_url: 'https://open.bigmodel.cn/usercenter/apikeys',
     requires_secret: true
   },
   {
     id: 'hunyuan',
-    name: '腾讯混元',
+    name: '腾讯混元 (TokenHub)',
     category: 'china_llm',
     adapter_type: 'openai',
     avatar: 'preset:hunyuan',
     base_url: 'https://api.hunyuan.cloud.tencent.com/v1',
-    default_model: 'hunyuan-turbos-latest',
-    models: ['hunyuan-turbos-latest', 'hunyuan-t1-latest', 'hunyuan-lite'],
-    description: '腾讯云混元 OpenAI 兼容接口，支持 T1 深度推理与免费 Lite 版',
+    default_model: 'hy4-flash',
+    models: ['hy4-flash', 'hy4', 'hy3', 'hy-mt3-pro'],
+    description: '腾讯云 TokenHub 混元最新 Hy4 / Hy3 系列，支持 1M 上下文、视觉理解与多语言翻译',
     key_placeholder: 'sk-...',
     key_help_url: 'https://console.cloud.tencent.com/hunyuan/api-key',
     requires_secret: true
@@ -108,10 +110,10 @@ export const BRIDGE_PRESETS: BridgePreset[] = [
     category: 'china_llm',
     adapter_type: 'openai',
     avatar: 'preset:minimax',
-    base_url: 'https://api.minimax.chat/v1',
-    default_model: 'MiniMax-Text-01',
-    models: ['MiniMax-Text-01', 'MiniMax-M1', 'abab6.5s-chat'],
-    description: 'MiniMax 超长上下文与 M1 推理模型',
+    base_url: 'https://api.minimax.io/v1',
+    default_model: 'MiniMax-M4',
+    models: ['MiniMax-M4', 'MiniMax-M4-Highspeed', 'MiniMax-M3.1-Flash', 'MiniMax-M3', 'MiniMax-M2.5'],
+    description: 'MiniMax 最新 M4 / M3 / M2.5 系列（旧 Text-01 / abab 已下线），支持 1M 上下文与深度思考',
     key_placeholder: 'MiniMax API Key',
     key_help_url: 'https://platform.minimaxi.com/',
     requires_secret: true
@@ -123,9 +125,16 @@ export const BRIDGE_PRESETS: BridgePreset[] = [
     adapter_type: 'openai',
     avatar: 'preset:siliconflow',
     base_url: 'https://api.siliconflow.cn/v1',
-    default_model: 'deepseek-ai/DeepSeek-V3',
-    models: ['deepseek-ai/DeepSeek-V3', 'deepseek-ai/DeepSeek-R1', 'Qwen/Qwen2.5-72B-Instruct', 'Qwen/QwQ-32B'],
-    description: '国内一站式开源模型聚合平台，直连高速稳定，一个 Key 接入众多国产模型',
+    default_model: 'deepseek-ai/DeepSeek-V4.1-Flash-1214',
+    models: [
+      'deepseek-ai/DeepSeek-V4.1-Flash-1214',
+      'deepseek-ai/DeepSeek-V4-Pro',
+      'Qwen/Qwen3.8-Max-0902',
+      'zai-org/GLM-5.3',
+      'moonshotai/Kimi-K3.1-Pro',
+      'Qwen/Qwen3-8B'
+    ],
+    description: '国内一站式开源模型聚合平台，一个 Key 直连 DeepSeek-V4、Qwen3.8、GLM-5 与 Kimi-K3',
     key_placeholder: 'sk-...',
     key_help_url: 'https://cloud.siliconflow.cn/account/ak',
     requires_secret: true
@@ -191,10 +200,11 @@ export const BRIDGE_PRESETS: BridgePreset[] = [
     adapter_type: 'openai',
     avatar: 'preset:openai',
     base_url: 'https://api.openai.com/v1',
-    default_model: 'gpt-4o',
-    models: ['gpt-4o', 'gpt-4o-mini', 'o3-mini', 'gpt-4.1'],
-    description: 'OpenAI 官方接口或任意 OneAPI / NewAPI / OpenRouter 兼容中转站',
+    default_model: 'gpt-6.2-sol',
+    models: ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'],
+    description: 'OpenAI 官方最新 GPT-6 系列，或任意 OneAPI / NewAPI / OpenRouter 兼容中转站（支持在线拉取模型）',
     key_placeholder: 'sk-...',
+    key_help_url: 'https://platform.openai.com/api-keys',
     requires_secret: true
   },
   {
@@ -204,10 +214,11 @@ export const BRIDGE_PRESETS: BridgePreset[] = [
     adapter_type: 'anthropic',
     avatar: 'preset:claude',
     base_url: 'https://api.anthropic.com',
-    default_model: 'claude-sonnet-4-20250514',
-    models: ['claude-sonnet-4-20250514', 'claude-3-7-sonnet-20250219', 'claude-3-5-haiku-20241022'],
-    description: 'Anthropic Messages 原生接口，支持流式输出与代码分析',
+    default_model: 'claude-sonnet-5-6',
+    models: ['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-haiku-5-5', 'claude-fable-5-2'],
+    description: 'Anthropic Messages 原生接口最新 Claude 5 系列，支持自适应思考与 1M 上下文',
     key_placeholder: 'sk-ant-...',
+    key_help_url: 'https://console.anthropic.com/settings/keys',
     requires_secret: true
   },
   {
@@ -217,10 +228,11 @@ export const BRIDGE_PRESETS: BridgePreset[] = [
     adapter_type: 'gemini',
     avatar: 'preset:gemini',
     base_url: 'https://generativelanguage.googleapis.com',
-    default_model: 'gemini-2.5-flash',
-    models: ['gemini-2.5-flash', 'gemini-2.5-pro'],
-    description: 'Google Gemini 原生流式 API，支持多模态图片理解',
+    default_model: 'gemini-4-hydrogen',
+    models: ['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon', 'gemini-3.8-flash', 'gemini-flash-latest'],
+    description: 'Google Gemini 原生流式 API 最新 Gemini 4 / 3.8 系列，支持思考链折叠与多模态图片理解',
     key_placeholder: 'AIza...',
+    key_help_url: 'https://aistudio.google.com/apikey',
     requires_secret: true
   },
   {
@@ -230,9 +242,9 @@ export const BRIDGE_PRESETS: BridgePreset[] = [
     adapter_type: 'openai',
     avatar: 'preset:ollama',
     base_url: 'http://127.0.0.1:11434/v1',
-    default_model: 'qwen2.5:14b',
-    models: ['qwen2.5:14b', 'deepseek-r1:14b', 'llama3.3', 'gemma3:12b'],
-    description: '连接本机或局域网 Ollama / vLLM / LM Studio，完全免费私密运行（自托管模式）',
+    default_model: 'qwen3.8:27b',
+    models: ['qwen3.8:27b', 'qwen3.5:9b', 'qwen3-coder:30b', 'gemma4:26b', 'deepseek-r1:8b'],
+    description: '连接本机或局域网 Ollama / vLLM / LM Studio（可点“拉取最新模型”自动发现本机已安装模型）',
     key_placeholder: 'ollama（本地通常无需密钥）',
     requires_secret: false
   }

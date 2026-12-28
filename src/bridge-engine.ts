@@ -234,6 +234,28 @@ export async function bridgeRoutes(request: Request, env: Env, path: string, pri
     }
   }
 
+  if (path === '/bridges/models' && request.method === 'POST') {
+    owner(principal);
+    const b = await body(request);
+    const adapterType = str(b.adapter_type, 'adapter_type', 24) as BridgeAdapterType;
+    if (!VALID_ADAPTERS.includes(adapterType)) fail(400, 'invalid_adapter', '不支持的适配器类型。');
+    const preset = typeof b.provider_preset === 'string' ? b.provider_preset.trim() : 'custom';
+    const baseUrl = validateBridgeUrl(str(b.base_url, 'base_url', 2048), env, preset === 'ollama');
+    let apiKey = typeof b.api_key === 'string' && b.api_key.trim() ? b.api_key.trim() : null;
+    if (!apiKey && typeof b.principal_id === 'string' && b.principal_id.trim()) {
+      const existing = await env.DB.prepare('SELECT encrypted_secret FROM agent_bridges WHERE principal_id = ?')
+        .bind(b.principal_id.trim()).first<{ encrypted_secret: string | null }>();
+      apiKey = await decryptSecret(env, existing?.encrypted_secret);
+    }
+    try {
+      const models = await fetchUpstreamModels({ adapterType, baseUrl, apiKey });
+      return json({ ok: true, models });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message.slice(0, 220) : '拉取模型列表失败';
+      return json({ ok: false, models: [], error: msg }, 200);
+    }
+  }
+
   if (path === '/bridges/test-draft' && request.method === 'POST') {
     owner(principal);
     const b = await body(request);
@@ -708,7 +730,7 @@ async function callOpenAICompatible({ bridge, apiKey, systemPrompt, history, onD
       ? `${base}/chat/completions`
       : `${base}/v1/chat/completions`;
 
-  const modelName = bridge.model || 'deepseek-chat';
+  const modelName = bridge.model || 'deepseek-flash';
   const isReasoningModel = /^(o1|o3|o4|deepseek-reasoner|qwq)/i.test(modelName);
   const messages: unknown[] = [{ role: 'system', content: systemPrompt }];
   for (const turn of history) {
@@ -807,7 +829,7 @@ async function callAnthropic({ bridge, apiKey, systemPrompt, history, onDelta }:
     signal: AbortSignal.timeout(90000),
     headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
     body: JSON.stringify({
-      model: bridge.model || 'claude-sonnet-4-20250514',
+      model: bridge.model || 'claude-sonnet-5-6',
       system: systemPrompt,
       messages,
       max_tokens: bridge.max_tokens || 4096,
@@ -857,7 +879,7 @@ async function callAnthropic({ bridge, apiKey, systemPrompt, history, onDelta }:
 async function callGemini({ bridge, apiKey, systemPrompt, history, onDelta }: Parameters<typeof invokeAdapter>[0]): Promise<AdapterResult> {
   if (!apiKey) throw new Error('Gemini 需要填写 API Key。');
   const base = bridge.base_url.replace(/\/+$/, '');
-  const model = bridge.model || 'gemini-2.5-flash';
+  const model = bridge.model || 'gemini-4-hydrogen';
   const endpoint = `${base}/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
   const contents = history.map(turn => ({
     role: turn.role === 'assistant' ? 'model' : 'user',
@@ -1097,4 +1119,54 @@ async function callWebhook({ bridge, apiKey, threadId, systemPrompt, history }: 
     return { text: data.reply || data.content || data.text || '（Webhook 已接受）', reasoning: data.reasoning };
   }
   return { text: (await response.text()).trim() || '（Webhook 已接受）' };
+}
+
+async function fetchUpstreamModels({ adapterType, baseUrl, apiKey }: {
+  adapterType: BridgeAdapterType;
+  baseUrl: string;
+  apiKey: string | null;
+}): Promise<string[]> {
+  const base = baseUrl.replace(/\/+$/, '');
+  if (adapterType === 'gemini') {
+    if (!apiKey) throw new Error('Gemini 需要填写 API Key 才能拉取可用模型列表。');
+    const res = await fetch(`${base}/v1beta/models?pageSize=100&key=${encodeURIComponent(apiKey)}`, {
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text().catch(() => '')).slice(0, 160)}`);
+    const data = await res.json() as { models?: { name?: string; supportedGenerationMethods?: string[] }[] };
+    const list = (data.models || [])
+      .filter(m => !m.supportedGenerationMethods || m.supportedGenerationMethods.includes('generateContent'))
+      .map(m => String(m.name || '').replace(/^models\//, ''))
+      .filter(Boolean);
+    return [...new Set(list)].slice(0, 80);
+  }
+  if (adapterType === 'anthropic') {
+    if (!apiKey) throw new Error('Anthropic 需要填写 API Key 才能拉取可用模型列表。');
+    const res = await fetch(`${base}/v1/models?limit=100`, {
+      signal: AbortSignal.timeout(15000),
+      headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' }
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text().catch(() => '')).slice(0, 160)}`);
+    const data = await res.json() as { data?: { id?: string }[] };
+    return [...new Set((data.data || []).map(m => String(m.id || '')).filter(Boolean))].slice(0, 80);
+  }
+  if (adapterType === 'openai' || adapterType === 'fastgpt') {
+    const endpoint = base.endsWith('/models')
+      ? base
+      : base.endsWith('/chat/completions')
+        ? base.replace(/\/chat\/completions$/, '/models')
+        : (/\/v\d(?:beta)?$/i.test(base) || base.includes('/compatible-mode/') || base.includes('/paas/'))
+          ? `${base}/models`
+          : `${base}/v1/models`;
+    const headers: Record<string, string> = {};
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    const res = await fetch(endpoint, { signal: AbortSignal.timeout(15000), headers });
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text().catch(() => '')).slice(0, 160)}`);
+    const data = await res.json() as { data?: { id?: string }[]; models?: { name?: string; id?: string }[] };
+    const raw = (data.data || []).map(m => String(m.id || ''))
+      .concat((data.models || []).map(m => String(m.id || m.name || '')))
+      .filter(Boolean);
+    return [...new Set(raw)].slice(0, 80);
+  }
+  throw new Error('该平台类型无需拉取模型列表，请按提示填写 Bot ID 或应用密钥即可。');
 }

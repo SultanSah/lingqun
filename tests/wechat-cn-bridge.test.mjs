@@ -467,6 +467,11 @@ test('Adapters & Router validation: Gemini 2.5 thought separation, Coze complete
       res.end();
       return;
     }
+    if (url.includes('/v1/models')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ data: [{ id: 'deepseek-flash' }, { id: 'deepseek-v4-pro' }] }));
+      return;
+    }
     res.writeHead(404); res.end();
   });
   await new Promise(r => mock.listen(0, '127.0.0.1', r));
@@ -539,6 +544,21 @@ test('Adapters & Router validation: Gemini 2.5 thought separation, Coze complete
     });
     assert.equal(goodRouter.status, 200);
     assert.equal(goodRouter.data.thread.router_principal_id, gem.data.principal.id);
+
+    // Live /bridges/models discovery + verify presets have zero retired legacy IDs
+    const liveList = await apiCall('/bridges/models', {
+      method: 'POST', key,
+      body: { adapter_type: 'openai', provider_preset: 'deepseek', base_url: `${mockBase}/v1`, api_key: 'sk-live' }
+    });
+    assert.equal(liveList.status, 200);
+    assert.equal(liveList.data.ok, true);
+    assert.deepEqual(liveList.data.models, ['deepseek-flash', 'deepseek-v4-pro']);
+
+    const presetsRes = await apiCall('/bridges/presets', { key });
+    const allPresetModels = presetsRes.data.items.flatMap(p => [p.default_model, ...(p.models || [])]);
+    for (const retired of ['deepseek-chat', 'deepseek-reasoner', 'abab6.5s-chat', 'moonshot-v1-8k', 'gpt-4o', 'claude-3-5-haiku-20241022']) {
+      assert.ok(!allPresetModels.includes(retired), `retired model ${retired} should not be in presets`);
+    }
   } finally {
     if (app) await app.close();
     await new Promise(r => mock.close(r));

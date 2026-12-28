@@ -5,7 +5,7 @@ import { api } from '../api';
 import { buildCliCommands, copyToClipboard } from '../utils';
 import { ALL_PRESET_AVATARS } from '../avatars';
 import AvatarBadge from './AvatarBadge.vue';
-import { Bot, Check, CheckCircle2, Copy, ExternalLink, Eye, EyeOff, Loader2, Plug, Terminal, X, XCircle } from 'lucide-vue-next';
+import { Bot, Check, CheckCircle2, Copy, ExternalLink, Eye, EyeOff, Loader2, Plug, RefreshCw, Terminal, X, XCircle } from 'lucide-vue-next';
 
 const ROLE_TEMPLATES = [
   { label: '全能助手', prompt: '你是我的私人中文智能助理，回复简洁清晰、重点突出、注重落地可执行。' },
@@ -37,7 +37,7 @@ const name = ref('');
 const description = ref('');
 const avatar = ref<string | null>('preset:deepseek');
 const baseUrl = ref('https://api.deepseek.com/v1');
-const model = ref('deepseek-chat');
+const model = ref('deepseek-flash');
 const apiKey = ref('');
 const systemPrompt = ref('');
 const botId = ref('');
@@ -48,6 +48,9 @@ const bridgeEnabled = ref(true);
 const showAdvanced = ref(false);
 const showKeyText = ref(false);
 const showAvatarPicker = ref(false);
+const fetchingModels = ref(false);
+const liveModels = ref<string[]>([]);
+const modelFilter = ref('');
 
 const testing = ref(false);
 const testResult = ref<{ ok: boolean; latency_ms?: number; preview?: string; error?: string } | null>(null);
@@ -61,6 +64,11 @@ const copiedField = ref('');
 
 const llmPresets = computed(() => props.presets.filter(p => p.category !== 'platform'));
 const platformPresets = computed(() => props.presets.filter(p => p.category === 'platform'));
+const displayedModels = computed(() => {
+  const source = liveModels.value.length ? liveModels.value : (selectedPreset.value?.models || []);
+  const q = modelFilter.value.trim().toLowerCase();
+  return (q ? source.filter(m => m.toLowerCase().includes(q)) : source).slice(0, 24);
+});
 
 function applyPreset(p: BridgePreset) {
   selectedPreset.value = p;
@@ -71,8 +79,49 @@ function applyPreset(p: BridgePreset) {
   avatar.value = p.avatar;
   baseUrl.value = p.base_url;
   model.value = p.default_model;
+  liveModels.value = [];
+  modelFilter.value = '';
   testResult.value = null;
   error.value = '';
+}
+
+async function fetchLiveModels() {
+  if (!selectedPreset.value || !baseUrl.value.trim()) {
+    error.value = '请先填写接口地址（Base URL）。';
+    return;
+  }
+  fetchingModels.value = true;
+  error.value = '';
+  try {
+    const res = await api<{ ok: boolean; models: string[]; error?: string }>('/bridges/models', {
+      method: 'POST',
+      data: {
+        adapter_type: selectedPreset.value.adapter_type,
+        provider_preset: selectedPreset.value.id,
+        base_url: baseUrl.value.trim(),
+        ...(apiKey.value.trim() ? { api_key: apiKey.value.trim() } : {}),
+        ...(props.editingPrincipal ? { principal_id: props.editingPrincipal.id } : {})
+      }
+    });
+    if (!res.ok) {
+      error.value = `拉取模型失败：${res.error || '请检查 API Key 或接口地址'}`;
+      return;
+    }
+    if (!res.models.length) {
+      emit('toast', '该接口未返回模型列表，可手动输入模型 ID');
+      return;
+    }
+    liveModels.value = res.models;
+    modelFilter.value = '';
+    if (!model.value.trim() || !res.models.includes(model.value.trim())) {
+      model.value = res.models[0];
+    }
+    emit('toast', `已实时获取 ${res.models.length} 个可用模型`);
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : '拉取模型失败';
+  } finally {
+    fetchingModels.value = false;
+  }
 }
 
 watch(() => props.open, (isOpen) => {
@@ -84,6 +133,8 @@ watch(() => props.open, (isOpen) => {
   apiKey.value = '';
   showKeyText.value = false;
   showAvatarPicker.value = false;
+  liveModels.value = [];
+  modelFilter.value = '';
 
   if (props.editingPrincipal && props.editingBridge) {
     tab.value = ['coze', 'dify', 'fastgpt', 'webhook'].includes(props.editingBridge.adapter_type) ? 'platform' : 'llm';
@@ -349,19 +400,39 @@ async function copyPiece(label: string, value: string) {
             </div>
 
             <div v-else-if="selectedPreset?.adapter_type !== 'dify' && selectedPreset?.adapter_type !== 'webhook'" class="space-y-1">
-              <label class="block font-medium text-[var(--wx-ink)]">模型名称</label>
+              <div class="flex items-center justify-between gap-2">
+                <label class="block font-medium text-[var(--wx-ink)]">模型名称</label>
+                <button
+                  type="button"
+                  :disabled="fetchingModels"
+                  @click="fetchLiveModels"
+                  title="调用该接口的 /models 实时拉取你当前账号可用的最新模型列表"
+                  class="text-[11px] text-[#07C160] hover:underline inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw class="w-3 h-3" :class="fetchingModels ? 'animate-spin' : ''" />
+                  {{ fetchingModels ? '拉取中…' : '拉取最新模型' }}
+                </button>
+              </div>
               <input
                 v-model="model"
                 type="text"
-                placeholder="选择下方推荐或输入自定义模型 ID"
+                placeholder="点下方推荐、点右上拉取，或手填任意最新模型 ID"
                 class="w-full px-3 py-2 rounded-lg bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] text-[var(--wx-ink)] focus:outline-none focus:border-[#07C160]"
               />
-              <div v-if="selectedPreset?.models?.length" class="flex flex-wrap gap-1 pt-1">
+              <input
+                v-if="liveModels.length > 8"
+                v-model="modelFilter"
+                type="search"
+                :placeholder="`在已拉取的 ${liveModels.length} 个模型中筛选…`"
+                class="w-full px-2.5 py-1 rounded-md bg-[var(--wx-surface)] border border-[var(--wx-border)] text-[11px] text-[var(--wx-ink)] focus:outline-none focus:border-[#07C160]"
+              />
+              <div v-if="displayedModels.length" class="flex flex-wrap gap-1 pt-1 max-h-24 overflow-y-auto">
                 <button
-                  v-for="m in selectedPreset.models"
+                  v-for="m in displayedModels"
                   :key="m"
                   type="button"
                   @click="model = m"
+                  :title="m"
                   class="px-2 py-0.5 rounded-md text-[10.5px] border transition cursor-pointer"
                   :class="model === m ? 'border-[#07C160] bg-[#07C160]/12 text-[#068A44] dark:text-[#6EE7A0] font-medium' : 'border-[var(--wx-border)] text-[var(--wx-muted)] hover:text-[var(--wx-ink)]'"
                 >
@@ -396,7 +467,13 @@ async function copyPiece(label: string, value: string) {
             </div>
 
             <div class="space-y-1 sm:col-span-2">
-              <label class="block font-medium text-[var(--wx-ink)]">接口地址（Base URL）</label>
+              <div class="flex items-center justify-between gap-2">
+                <label class="block font-medium text-[var(--wx-ink)]">接口地址（Base URL）</label>
+                <div v-if="selectedPreset?.id === 'minimax'" class="flex gap-1.5">
+                  <button type="button" @click="baseUrl = 'https://api.minimaxi.com/v1'" class="px-2 py-0.5 rounded text-[10.5px] border cursor-pointer" :class="baseUrl.includes('minimaxi.com') ? 'border-[#07C160] bg-[#07C160]/10 text-[#07C160]' : 'border-[var(--wx-border)] text-[var(--wx-muted)]'">国内版 minimaxi.com</button>
+                  <button type="button" @click="baseUrl = 'https://api.minimax.io/v1'" class="px-2 py-0.5 rounded text-[10.5px] border cursor-pointer" :class="baseUrl.includes('minimax.io') ? 'border-[#07C160] bg-[#07C160]/10 text-[#07C160]' : 'border-[var(--wx-border)] text-[var(--wx-muted)]'">国际版 minimax.io</button>
+                </div>
+              </div>
               <input v-model="baseUrl" type="url" placeholder="https://..." class="w-full px-3 py-2 rounded-lg bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] font-mono text-[11.5px] text-[var(--wx-ink)] focus:outline-none focus:border-[#07C160]" />
               <p v-if="selectedPreset?.id === 'ollama'" class="text-[11px] text-amber-600 dark:text-amber-400">
                 提示：连接本机 Ollama 需自托管模式并在环境变量中设置 <code>AGENTPEERCHAT_ALLOW_LOCAL_BRIDGES=1</code>（云端部署需通过公网隧道地址访问）。

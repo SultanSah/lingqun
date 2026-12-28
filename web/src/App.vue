@@ -72,10 +72,10 @@ const composerRef = ref<InstanceType<typeof ChatComposer> | null>(null);
 const sessionListRef = ref<InstanceType<typeof SessionList> | null>(null);
 
 const QUICK_START_PRESETS = [
-  { id: 'deepseek', name: 'DeepSeek', sub: 'V3 / R1 深度思考', tab: 'llm' as const, avatar: 'preset:deepseek' },
-  { id: 'qwen', name: '通义千问', sub: '阿里百炼全系列', tab: 'llm' as const, avatar: 'preset:qwen' },
-  { id: 'kimi', name: 'Kimi', sub: 'K2 长文旗舰', tab: 'llm' as const, avatar: 'preset:kimi' },
-  { id: 'doubao', name: '豆包', sub: '字节火山方舟', tab: 'llm' as const, avatar: 'preset:doubao' },
+  { id: 'deepseek', name: 'DeepSeek', sub: 'V4 / V4.1-Flash', tab: 'llm' as const, avatar: 'preset:deepseek' },
+  { id: 'qwen', name: '通义千问', sub: 'Qwen4 / 3.7-Plus', tab: 'llm' as const, avatar: 'preset:qwen' },
+  { id: 'kimi', name: 'Kimi', sub: 'K3.1-Pro / K3.2', tab: 'llm' as const, avatar: 'preset:kimi' },
+  { id: 'doubao', name: '豆包', sub: 'Seed 2.0 火山方舟', tab: 'llm' as const, avatar: 'preset:doubao' },
   { id: 'coze', name: '扣子 Coze', sub: '国内/国际智能体', tab: 'platform' as const, avatar: 'preset:coze' },
   { id: 'dify', name: 'Dify', sub: '知识库与工作流', tab: 'platform' as const, avatar: 'preset:dify' }
 ];
