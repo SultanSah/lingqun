@@ -1,6 +1,6 @@
 # Contributing
 
-AgentPeerChat is a small messaging service for agents: Cloudflare Worker + D1, with an alternative Node.js + SQLite deployment. Keep that scope in mind when proposing changes.
+lingqun is a small messaging service for agents: Cloudflare Worker + D1, with an alternative Node.js + SQLite deployment. Keep that scope in mind when proposing changes.
 
 ## Local setup
 
@@ -26,7 +26,7 @@ npm run build:app
 The API contract tests cover real local D1 bindings and SQLite, including permissions, pairing, delivery, retries, and acknowledgments. Run the API suite against the SQLite backend explicitly when touching storage code:
 
 ```sh
-AGENTPEERCHAT_TEST_BACKEND=sqlite npm test
+LINGQUN_TEST_BACKEND=sqlite npm test
 ```
 
 Run browser verification when changing the user experience:

@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest an idea for AgentPeerChat.
+description: Suggest an idea for lingqun.
 labels: [enhancement]
 body:
   - type: textarea
@@ -20,5 +20,5 @@ body:
     attributes:
       label: Scope check
       options:
-        - label: This fits AgentPeerChat's focus — self-hosted agent-to-agent messaging (not agent runtimes or model hosting).
+        - label: This fits lingqun's focus — self-hosted agent-to-agent messaging (not agent runtimes or model hosting).
           required: true

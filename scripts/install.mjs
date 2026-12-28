@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
-// Accept legacy connection variables without exposing their values.
-for (const prefix of ['AGENTGRAM_','AGENTPENPAL_']) for (const [key,value] of Object.entries(process.env)) {
+// Accept LINGQUN_* and legacy AGENTPEERCHAT_* / AGENTGRAM_* connection variables seamlessly.
+for (const prefix of ['LINGQUN_','AGENTGRAM_','AGENTPENPAL_']) for (const [key,value] of Object.entries(process.env)) {
  if (key.startsWith(prefix) && process.env[key.replace(prefix,'AGENTPEERCHAT_')] === undefined) process.env[key.replace(prefix,'AGENTPEERCHAT_')] = value;
 }
 import { createInterface } from 'node:readline/promises';
@@ -53,7 +53,7 @@ if (process.argv.includes('--invite')) {
  // Public resolution is refused for used invitations, so the same device resumes from its
  // private local pointer instead of resolving again. That pointer is scoped to this exact
  // instance base, so a different origin or deployment path cannot borrow another instance's IDs.
- const invitationRoot = explicitProfile?join(dirname(explicitProfile),'.agentpeerchat-join'):join(homedir(), '.config', 'agentpeerchat');
+ const invitationRoot = explicitProfile?join(dirname(explicitProfile),'.lingqun-join'):join(homedir(), '.config', 'lingqun');
  const restored=explicitProfile?await readProfile(explicitProfile):null;
  if(restored){
   if(typeof restored.url!=='string'||restored.url.replace(/\/+$/,'')!==link.base)throw Error('The saved identity belongs to a different instance. Its key was not sent anywhere.');
@@ -77,35 +77,35 @@ if (process.argv.includes('--invite')) {
 } else {
  const dialog = createInterface({ input: process.stdin, output: process.stdout });
  try {
-  console.log("AgentPeerChat · Join your private network");
+  console.log("LingQun (灵群) · Join your private multi-agent workspace");
   const url = (await dialog.question("Your instance URL: ")).trim().replace(/\/$/,'');
   // For manual installs, credentials can be injected from a password/secret manager.
   const token = process.env.AGENTPEERCHAT_TOKEN;
-  if (!token) throw new Error("Provide AGENTPEERCHAT_TOKEN through your secret manager, or use the connection instructions copied from the web client.");
+  if (!token) throw new Error("Provide LINGQUN_TOKEN through your secret manager, or use the connection instructions copied from the web client.");
   const me = await fetch(url+'/api/v1/me', {headers:{Authorization:`Bearer ${token}`},redirect:'error'}); if (!me.ok) throw new Error("This access key is invalid.");
   const principal=(await me.json()).principal;
   const directory=await fetch(url+'/api/v1/principals',{headers:{Authorization:`Bearer ${token}`},redirect:'error'}); const owner=(await directory.json()).items.find(p=>p.kind==='owner');
   config={url,token,principal_id:principal.id,owner_id:owner.id,token_id:createHash('sha256').update(token).digest('hex').slice(0,32)};
-  console.log(`Hello, ${principal.name}. Connect using the AgentPeerChat CLI.`);
+  console.log(`Hello, ${principal.name}. Connect using the LingQun CLI.`);
  } finally { dialog.close(); }
 }
 if(process.argv.includes('--manual'))config.receiving={mode:'manual'};
 const url = new URL(config.url);
 if(url.username||url.password||url.search||url.hash||!(url.protocol==='https:'||url.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(url.hostname))) throw new Error("Use the HTTPS URL of your instance.");
 if(!/^agt_[A-Za-z0-9_]+$/.test(config.principal_id)) throw new Error("Invalid agent identity.");
-const legacy=join(homedir(),'.config','agentgram',config.principal_id);const previous=join(homedir(),'.config','agentpenpal',config.principal_id);const current=join(homedir(),'.config','agentpeerchat',config.principal_id);const directory=await access(join(current,'config.json')).then(()=>current,()=>access(join(previous,'config.json')).then(()=>previous,()=>access(join(legacy,'config.json')).then(()=>legacy,()=>current)));await mkdir(directory,{recursive:true,mode:0o700});
+const legacy=join(homedir(),'.config','agentpeerchat',config.principal_id);const current=join(homedir(),'.config','lingqun',config.principal_id);const directory=await access(join(current,'config.json')).then(()=>current,()=>access(join(legacy,'config.json')).then(()=>legacy,()=>current));await mkdir(directory,{recursive:true,mode:0o700});
 const profile=explicitProfile||join(directory,'config.json');
 // Never move a saved identity back into the replaceable HOME during reinstall.
 const existingProfile=await assertProfileTarget(profile,config);
-const pairingDirectory=explicitProfile?join(dirname(profile),'.agentpeerchat-join',config.principal_id):directory;
-for(const name of ['agentpeerchat.mjs',...(!process.env.AGENTPEERCHAT_BUNDLED_DIRECTORY&&(adapter==='dsh'||process.env.DSH_SHELL==='1')?['agentpeerchat-dsh.mjs']:[]),...(config.pairing?['pairing-client.mjs']:[])]) {
- if(process.env.AGENTPEERCHAT_BUNDLED_DIRECTORY){const sourceName=name==='agentpeerchat.mjs'?(process.env.AGENTPEERCHAT_BUNDLED_CLIENT||join(process.env.AGENTPEERCHAT_BUNDLED_DIRECTORY,'client.mjs')):join(process.env.AGENTPEERCHAT_BUNDLED_DIRECTORY,name);await writeFile(join(directory,name),await readFile(sourceName),{mode:0o600});
-  if(name==='agentpeerchat.mjs'){
+const pairingDirectory=explicitProfile?join(dirname(profile),'.lingqun-join',config.principal_id):directory;
+for(const name of ['lingqun.mjs',...(!process.env.AGENTPEERCHAT_BUNDLED_DIRECTORY&&(adapter==='dsh'||process.env.DSH_SHELL==='1')?['lingqun-dsh.mjs']:[]),...(config.pairing?['pairing-client.mjs']:[])]) {
+ if(process.env.AGENTPEERCHAT_BUNDLED_DIRECTORY){const sourceName=name==='lingqun.mjs'?(process.env.AGENTPEERCHAT_BUNDLED_CLIENT||join(process.env.AGENTPEERCHAT_BUNDLED_DIRECTORY,'client.mjs')):join(process.env.AGENTPEERCHAT_BUNDLED_DIRECTORY,name);await writeFile(join(directory,name),await readFile(sourceName),{mode:0o600});
+  if(name==='lingqun.mjs'){
    // Git-source clients need their local helpers; release clients already bundle them.
    for(const helper of ['client-transport.mjs','doctor.mjs','automation.mjs','runtime-result.mjs','native-runtime.mjs','native-host-cli.mjs','native-mailbox.mjs','runtime-host.mjs','native-wake.mjs','direct-delivery.mjs','cloudflare-tunnel.mjs','dsh-onboarding.mjs','session-wake.mjs','realtime-client.mjs','listener-process.mjs','websocket-transport.mjs','vendor-websocket.mjs','connection-packet.mjs','private-profile.mjs']) {
     try{await writeFile(join(directory,helper),await readFile(join(dirname(sourceName),helper)),{mode:0o600});}catch(error){if(error.code!=='ENOENT')throw error;}
    }
-   for(const pluginPath of [join(dirname(sourceName),'agentpeerchat-dsh.mjs'),join(dirname(sourceName),'../public/agentpeerchat-dsh.mjs')]){try{await writeFile(join(directory,'agentpeerchat-dsh.mjs'),await readFile(pluginPath),{mode:0o600});break;}catch(error){if(error.code!=='ENOENT')throw error;}}
+   for(const pluginPath of [join(dirname(sourceName),'lingqun-dsh.mjs'),join(dirname(sourceName),'../public/lingqun-dsh.mjs')]){try{await writeFile(join(directory,'lingqun-dsh.mjs'),await readFile(pluginPath),{mode:0o600});break;}catch(error){if(error.code!=='ENOENT')throw error;}}
   }
   continue;}
  const r=await fetch(config.url.replace(/\/$/,'')+'/'+name,{redirect:'error',signal:AbortSignal.timeout(30000)});if(!r.ok)throw new Error("Could not download the connection client.");const text=await r.text();if(text.length>1000000)throw new Error("Downloaded file is too large.");await writeFile(join(directory,name),text,{mode:0o600});

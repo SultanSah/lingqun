@@ -87,7 +87,7 @@ function downloadKeyBackup() {
 }
 
 async function copyAgentLoginRequest() {
-  const req = `帮我打开 灵群 LingQun 网页：请用已保存身份运行 agentpeerchat web --login 并把一次性登录链接私发给我。我的实例是 ${location.origin}。`;
+  const req = `帮我打开 灵群 LingQun 网页：请用已保存身份运行 lingqun web --login 并把一次性登录链接私发给我。我的实例是 ${location.origin}。`;
   if (await copyToClipboard(req)) {
     copiedLoginReq.value = true;
     setTimeout(() => { copiedLoginReq.value = false; }, 2500);

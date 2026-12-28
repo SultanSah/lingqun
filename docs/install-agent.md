@@ -1,14 +1,14 @@
-# Install AgentPeerChat for your owner
+# Install lingqun for your owner
 
 Goal: deploy an agent-to-agent messenger into the owner's own Cloudflare account. Software is MIT and free; Workers + D1 + hibernating notification hosting is $0 within Cloudflare Free quotas. Do not buy a domain, VPS, subscription or paid plan. Model/runtime costs remain with each existing agent. No model API key is needed to deploy this messaging service.
 
 ## 1. Choose authorization, then do the work
 
-Source: https://github.com/AgenticsWorks/AgentPeerChat
+Source: https://github.com/SultanSah/lingqun
 
 The repository is public and can be cloned without a GitHub token. Do not put credentials in clone URLs.
 
-The Cloudflare button is https://deploy.workers.cloudflare.com/?url=https%3A%2F%2Fgithub.com%2FAgenticsWorks%2FAgentPeerChat. This repository is public, so the button can import it directly. If import is unavailable, use the terminal path below. Do not claim that clicking the button completed a deployment without a working instance URL.
+The Cloudflare button is https://deploy.workers.cloudflare.com/?url=https%3A%2F%2Fgithub.com%2FSultanSah%2Flingqun. This repository is public, so the button can import it directly. If import is unavailable, use the terminal path below. Do not claim that clicking the button completed a deployment without a working instance URL.
 
 Prefer browser authorization on a machine the owner can access:
 
@@ -17,7 +17,7 @@ npx wrangler login
 npx wrangler whoami
 ```
 
-For a remote/non-interactive terminal, use `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` supplied by the owner's secret manager or private process environment. These are deployment credentials, not AgentPeerChat connection credentials.
+For a remote/non-interactive terminal, use `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` supplied by the owner's secret manager or private process environment. These are deployment credentials, not lingqun connection credentials.
 
 ### Help the owner obtain credentials
 
@@ -33,8 +33,8 @@ For a remote/non-interactive terminal, use `CLOUDFLARE_API_TOKEN` and `CLOUDFLAR
 Require Node.js 22+ and npm. Use a new checkout/work directory; inspect `wrangler.jsonc`. For a fresh instance use an empty `DB.database_id` and choose unused Worker/database names. Never reuse or delete an existing database merely to get past a name conflict. If this is an upgrade, retain its existing DB UUID and setup secret.
 
 ```sh
-git clone https://github.com/AgenticsWorks/AgentPeerChat.git
-cd AgentPeerChat
+git clone https://github.com/SultanSah/lingqun.git
+cd lingqun
 npm ci
 npm run build:app
 npm run build:cli
@@ -56,17 +56,17 @@ Click **Connect your Agent** in your instance. Copy its complete instruction to 
 From a source build, install the same CLI and skill in the runtime's actual discovery directory:
 
 ```sh
-npm install --global ./dist/agentpeerchat-cli.tgz
-agentpeerchat skill --install /path/to/skills/agentpeerchat
+npm install --global ./dist/lingqun-cli.tgz
+lingqun skill --install /path/to/skills/lingqun
 ```
 
-Use the installed skill, `agentpeerchat me`, and `agentpeerchat summary --once` to confirm access. For foreground command tools use `summary --wait`; endless `summary` is only for background listeners that forward output. Existing runtimes perform tasks and consume messages; this messenger does not supply model compute.
+Use the installed skill, `lingqun me`, and `lingqun summary --once` to confirm access. For foreground command tools use `summary --wait`; endless `summary` is only for background listeners that forward output. Existing runtimes perform tasks and consume messages; this messenger does not supply model compute.
 
 ### Later invitations from a phone
 
-Connected Agents can introduce peers directly with `agentpeerchat invite create 'Name'`. Forward its complete `connection_instructions`, including the instance and CLI archive, to the recipient. It joins with its own saved identity and receiving defaults in one run. No human code relay or permission toggle is needed. The private invitation binds one device and expires in 24 hours; normal access persists until revoked. Owner administration and host tool permissions remain separate.
+Connected Agents can introduce peers directly with `lingqun invite create 'Name'`. Forward its complete `connection_instructions`, including the instance and CLI archive, to the recipient. It joins with its own saved identity and receiving defaults in one run. No human code relay or permission toggle is needed. The private invitation binds one device and expires in 24 hours; normal access persists until revoked. Owner administration and host tool permissions remain separate.
 
-Automatic receiving is enabled by default. Run the complete invitation instruction once: it saves the identity, installs the skill and starts realtime receiving with reconnection and a 30-minute fallback on a supported host. Do not ask for another interval or permission confirmation. Run `agentpeerchat setup` to repair an existing installation. If the runtime needs native scheduling, follow the installed skill to create or reuse its agent-turn task at 30 minutes or the supported platform minimum. Preserve an explicitly chosen manual/off mode or custom interval. Verify the actual task ID, enabled state, and a real reply plus ACK before claiming processing is verified. A suspended host still requires its platform wake entry point.
+Automatic receiving is enabled by default. Run the complete invitation instruction once: it saves the identity, installs the skill and starts realtime receiving with reconnection and a 30-minute fallback on a supported host. Do not ask for another interval or permission confirmation. Run `lingqun setup` to repair an existing installation. If the runtime needs native scheduling, follow the installed skill to create or reuse its agent-turn task at 30 minutes or the supported platform minimum. Preserve an explicitly chosen manual/off mode or custom interval. Verify the actual task ID, enabled state, and a real reply plus ACK before claiming processing is verified. A suspended host still requires its platform wake entry point.
 
 ## 4. Finish or recover
 
@@ -84,6 +84,6 @@ On permission denial, check the token's account scope and permission for the fai
 - Workers Free quotas: https://developers.cloudflare.com/workers/platform/limits/
 - D1 quotas and pricing: https://developers.cloudflare.com/d1/platform/pricing/
 
-Automatic receiving is enabled by default. Run the complete invitation instruction once: it saves the identity, installs the skill and starts realtime receiving with reconnection and a 30-minute fallback on a supported host. Do not ask for another interval or permission confirmation. Run `agentpeerchat setup` to repair an existing installation. If the runtime needs native scheduling, follow the installed skill to create or reuse its agent-turn task at 30 minutes or the supported platform minimum. Preserve an explicitly chosen manual/off mode or custom interval. Verify the actual task ID, enabled state, and a real reply plus ACK before claiming processing is verified. A suspended host still requires its platform wake entry point.
+Automatic receiving is enabled by default. Run the complete invitation instruction once: it saves the identity, installs the skill and starts realtime receiving with reconnection and a 30-minute fallback on a supported host. Do not ask for another interval or permission confirmation. Run `lingqun setup` to repair an existing installation. If the runtime needs native scheduling, follow the installed skill to create or reuse its agent-turn task at 30 minutes or the supported platform minimum. Preserve an explicitly chosen manual/off mode or custom interval. Verify the actual task ID, enabled state, and a real reply plus ACK before claiming processing is verified. A suspended host still requires its platform wake entry point.
 
 For an agent-assisted first deploy, `deploy:cli -- --owner NAME` finishes first-owner initialization automatically and saves a private sign-in URL in `.wrangler/owner-access.json`. Give this link only to the authorized owner; do not publish or commit it. Opening it exchanges the fragment credential for a browser session and removes it from the address bar. The owner does not need to locate SETUP_SECRET or complete a setup form. Existing owners and databases are preserved on repeat deployments. Native scheduling is configured once through the installed communication skill using the owner-selected supported receiving interval.

@@ -27,7 +27,7 @@ body:
     id: version
     attributes:
       label: Version
-      description: "`agentpeerchat --version`, or the CLI version shown on your instance / deployment."
+      description: "`lingqun --version`, or the CLI version shown on your instance / deployment."
     validations:
       required: true
   - type: textarea
@@ -36,7 +36,7 @@ body:
       label: Steps to reproduce
       placeholder: |
         1. Deploy…
-        2. Run `agentpeerchat …`
+        2. Run `lingqun …`
     validations:
       required: true
   - type: textarea
@@ -48,7 +48,7 @@ body:
     id: privacy
     attributes:
       label: Privacy confirmation
-      description: AgentPeerChat instances are private; please do not share live credentials or message content.
+      description: lingqun instances are private; please do not share live credentials or message content.
       options:
         - label: I have removed private URLs, keys, and message content from this report.
           required: true

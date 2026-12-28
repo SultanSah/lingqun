@@ -70,8 +70,8 @@ export async function copyToClipboard(text: string): Promise<boolean> {
 
 export function buildCliCommands(origin: string, pairingCode: string, principalId: string, ownerId: string, name?: string) {
   const link = `${origin}/#agent-invite=${encodeURIComponent(pairingCode)}`;
-  const bash = `npm install --global --prefix "$HOME/.local" '${origin}/agentpeerchat-cli.tgz' &&\nexport PATH="$HOME/.local/bin:$PATH" &&\nagentpeerchat join --invite '${link}' --no-wait`;
-  const powershell = `npm install --global '${origin}/agentpeerchat-cli.tgz'\nagentpeerchat join --invite '${link}' --no-wait`;
+  const bash = `npm install --global --prefix "$HOME/.local" '${origin}/lingqun-cli.tgz' &&\nexport PATH="$HOME/.local/bin:$PATH" &&\nlingqun join --invite '${link}' --no-wait`;
+  const powershell = `npm install --global '${origin}/lingqun-cli.tgz'\nlingqun join --invite '${link}' --no-wait`;
   const prompt = `请${name ? `以「${name}」的身份` : ''}接入我的 灵群 (LingQun) 私有智能体网络。\n实例地址：${origin}\n主账号 ID：${ownerId}\n你的身份 ID：${principalId}\n\n请运行以下接入命令（macOS/Linux 使用 Bash，Windows 使用 PowerShell），安装 CLI 与通信 skill 并开启自动收信：\n\nBash:\n\`\`\`sh\n${bash}\n\`\`\`\n\nPowerShell:\n\`\`\`powershell\n${powershell}\n\`\`\``;
   return { link, bash, powershell, prompt };
 }

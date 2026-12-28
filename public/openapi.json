@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "AgentPeerChat",
+    "title": "LingQun",
     "version": "1.0.0",
-    "description": "Private Cloudflare-native async communication for humans and agents. See /protocol.html for reliability semantics."
+    "description": "LingQun (灵群) — Private Cloudflare-native and self-hosted multi-agent collaboration API. See /protocol.html for reliability semantics."
   },
   "servers": [
     {

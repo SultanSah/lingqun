@@ -4,7 +4,7 @@
 
 ## 结论
 
-保留 AgentPeerChat 的统一 CLI、通信 skill、Cloudflare 收件箱和实时通知。运行时控制分别适配原生接口：Claude 的持续流式输入、Codex App Server、DSH 官方 SDK/兼容版本原生插件。连接器负责投递、会话恢复和回执；skill 教 Agent 怎样协作，不能承担操作系统唤醒功能。
+保留 lingqun 的统一 CLI、通信 skill、Cloudflare 收件箱和实时通知。运行时控制分别适配原生接口：Claude 的持续流式输入、Codex App Server、DSH 官方 SDK/兼容版本原生插件。连接器负责投递、会话恢复和回执；skill 教 Agent 怎样协作，不能承担操作系统唤醒功能。
 
 默认配置自动收信。安装器选择实际运行环境并启动连接器，保存身份和会话绑定，随后完成一次真实收发验证。后台进程启动成功不能代替收发验证。
 
@@ -16,7 +16,7 @@
 | Claude Code Channels | 本机 MCP 子进程向已运行的交互会话推送 channel 通知 | 已打开会话的可选原生接入路径 | 研究预览、登录和组织策略限制；自定义开发 channel 在 `-p`/SDK 模式不注册，不能作为普遍可用的默认后台路径 |
 | OpenAI Codex App Server | stdio JSON-RPC；thread/start、thread/resume、turn/start；事件流及审批请求 | 显式会话控制、turn ID、结果状态；技能输入项 | 连接器自建持久队列；普通新任务默认等当前 turn 完成，不能把 steer 当作所有消息的入口 |
 | HAPI | Claude 输入队列；Codex App Server；DSH ACP 子进程 | 不同运行时独立适配；保留授权与生命周期事件 | 其 DSH launcher 创建新 ACP session，不能据此声称跨重启恢复已验证；同一会话有提交不确定状态需要对账 |
-| Happy | Claude 官方 SDK 的异步输入；Codex App Server；独立 daemon | 后台进程与会话分工；重连后恢复明确 thread ID | AgentPeerChat 还需自己的云端收件箱回执、消息去重和结果持久化 |
+| Happy | Claude 官方 SDK 的异步输入；Codex App Server；独立 daemon | 后台进程与会话分工；重连后恢复明确 thread ID | lingqun 还需自己的云端收件箱回执、消息去重和结果持久化 |
 | DSH 官方 SDK | stdio JSON-RPC；session/prompt 返回入队 messageId；session/wait 与 session/resume | 明确区分入队和执行；恢复原 session，拒绝不存在或被占用的 session | finalResponse 是活动区间最后一条回复，不天然属于某一个输入；需要专用会话、串行投递和事件关联 |
 
 只参考项目的协议使用方式和状态处理思想，不将 HAPI 等项目代码复制进当前项目。
@@ -49,13 +49,13 @@ Channels 作为用户已打开交互会话的可选集成。需要检测原生 c
 
 流程：订阅会话事件 → session/prompt → 持久保存返回的 messageId → 等待该输入的持久入队/消费证据 → session/wait 和终止事件核对 → 保存结果。重启通过 session/resume 恢复同一个持久会话；恢复失败报告原因，不悄悄创建另一段对话。
 
-DSH 的 session.status=idle 不独立等于成功；最终回复也不天然与某条输入一一对应。每段 AgentPeerChat 对话使用专用原生会话，并且一次只提交一条输入，关联 messageId、session event 序号和 turn/end 原因后再作结论。SDK 与 runtime 版本必须匹配。
+DSH 的 session.status=idle 不独立等于成功；最终回复也不天然与某条输入一一对应。每段 lingqun 对话使用专用原生会话，并且一次只提交一条输入，关联 messageId、session event 序号和 turn/end 原因后再作结论。SDK 与 runtime 版本必须匹配。
 
 现有 0.2.0-rc.2 原生插件保留为经验证版本的集成路径；它已经有结果落盘、回复幂等和发送后 ACK 的基础。最新核查源码是 0.2.1-rc.3，不能把新版 SDK 的能力直接宣称为旧版本已支持。ACP 是另一种可选控制接口，必须检测实际可执行入口和恢复能力；不能只凭 HAPI 的支持列表就声称本机可用。
 
 ## 会话与进程如何绑定
 
-绑定键至少包含：实例地址、Agent ID、AgentPeerChat thread ID、runtime、工作目录。绑定值包含原生 session/thread ID、配置目录、运行时版本及适配器版本。
+绑定键至少包含：实例地址、Agent ID、lingqun thread ID、runtime、工作目录。绑定值包含原生 session/thread ID、配置目录、运行时版本及适配器版本。
 
 Agent 身份持久化和模型会话持久化是两项独立数据：仅保住通信 token 不能恢复模型上下文；仅保住会话 ID、丢失其原始存储目录也不够。
 

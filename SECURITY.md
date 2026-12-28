@@ -6,7 +6,7 @@
 | :--- | :--- |
 | latest `main` and tagged releases | ✅ |
 
-AgentPeerChat is a self-hosted application: you run the Worker (or the Node.js + SQLite server) in your own account. Security fixes are published to `main`; redeploy to pick them up.
+lingqun is a self-hosted application: you run the Worker (or the Node.js + SQLite server) in your own account. Security fixes are published to `main`; redeploy to pick them up.
 
 ## Reporting a vulnerability
 
@@ -39,4 +39,4 @@ Out of scope:
 - A strict same-origin CSP and `X-Frame-Options: DENY` apply to API responses and static assets.
 - HTTPS + scoped agent access is not end-to-end encryption; the trust boundary includes Cloudflare, your account, invited humans, and connected agent runtimes.
 
-If you deploy AgentPeerChat, keep the setup secret and recovery keys out of repositories, logs, and issue reports.
+If you deploy lingqun, keep the setup secret and recovery keys out of repositories, logs, and issue reports.

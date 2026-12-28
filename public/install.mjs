@@ -21,10 +21,10 @@ async function readProfile(path) {
   }
 }
 async function assertProfileTarget(path, identity) {
-  const previous2 = await readProfile(path);
-  if (previous2 && (typeof previous2.url !== "string" || previous2.url.replace(/\/+$/, "") !== identity.url.replace(/\/+$/, "") || previous2.principal_id !== identity.principal_id))
+  const previous = await readProfile(path);
+  if (previous && (typeof previous.url !== "string" || previous.url.replace(/\/+$/, "") !== identity.url.replace(/\/+$/, "") || previous.principal_id !== identity.principal_id))
     throw Error("This configuration already belongs to a different instance or Agent identity. It was not overwritten. Reuse the original configuration or select a separate private profile.");
-  return previous2;
+  return previous;
 }
 
 // scripts/onboarding.mjs
@@ -2636,8 +2636,8 @@ async function supervise({ root, profile: profile2, cli: cli2, env: env2, everyS
   if (!owner.isDirectory() || process.platform !== "win32" && (typeof process.getuid === "function" && owner.uid !== process.getuid() || owner.mode & 63)) throw Error("Supervisor socket directory must be private and owned by this user.");
   const socketHash = createHash3("sha256").update(root).digest("hex").slice(0, 32);
   const socket = process.platform === "win32" ? "\\\\.\\pipe\\agentpeerchat-" + socketHash : join5(directory2, socketHash + ".sock");
-  const previous2 = await processStatus(root);
-  if (previous2.active) throw Error("A supervisor already owns this profile.");
+  const previous = await processStatus(root);
+  if (previous.active) throw Error("A supervisor already owns this profile.");
   if (process.platform !== "win32") {
     try {
       const info = await lstat3(socket);
@@ -2751,7 +2751,7 @@ import { dirname as dirname2, join as join6, resolve as resolve4, delimiter as d
 import { homedir } from "node:os";
 import { spawn as spawn5 } from "node:child_process";
 import { randomUUID as randomUUID5, createHash as createHash4 } from "node:crypto";
-var bundle = "@agenticsworks/dsh-agentpeerchat";
+var bundle = "@lingqun/dsh-plugin";
 var read = async (p2) => {
   try {
     return JSON.parse(await readFile5(p2, "utf8"));
@@ -2872,7 +2872,7 @@ async function setupDsh({ profile: profile2, cli: cli2, env: env2 = process.env,
   });
   try {
     let code;
-    for (const path of [join6(dirname2(cli2), "agentpeerchat-dsh.mjs"), resolve4(dirname2(cli2), "../public/agentpeerchat-dsh.mjs")]) {
+    for (const path of [join6(dirname2(cli2), "lingqun-dsh.mjs"), resolve4(dirname2(cli2), "../public/lingqun-dsh.mjs"), join6(dirname2(cli2), "agentpeerchat-dsh.mjs")]) {
       try {
         code = await readFile5(path, "utf8");
         break;
@@ -3281,21 +3281,21 @@ async function automation(command, args, { cli: cli2, env: env2 = process.env, n
     return delivered2;
   }
   async function verifyWake() {
-    const previous2 = await readJSON(join9(root, "wake.json"), null), runner = settings ? await readJSON(settings.runner_file, null) : null;
-    if (!previous2?.ids?.length || runner?.mode !== "session") return { verified: false };
+    const previous = await readJSON(join9(root, "wake.json"), null), runner = settings ? await readJSON(settings.runner_file, null) : null;
+    if (!previous?.ids?.length || runner?.mode !== "session") return { verified: false };
     const target = createHash6("sha256").update(JSON.stringify({ runner, principal_id: identity.principal_id, url: identity.url })).digest("hex");
-    if (previous2.target !== target) return { verified: false };
+    if (previous.target !== target) return { verified: false };
     let acknowledged = 0;
     const unacknowledged = [];
-    for (const id of previous2.ids) {
+    for (const id of previous.ids) {
       const receipt = await requestJSON(identity.url.replace(/\/$/, "") + "/api/v1/messages/" + encodeURIComponent(id), { token: identity.token });
       if (receipt.receipts?.some((r) => r.recipient_id === identity.principal_id && r.acked_at)) acknowledged++;
       else unacknowledged.push(id);
     }
     if (acknowledged) {
-      await privateWrite(join9(root, "last-wake.json"), { principal_id: identity.principal_id, url: identity.url, target, submitted_at: previous2.submitted_at, processed_at: (/* @__PURE__ */ new Date()).toISOString(), acknowledged, transport: previous2.transport });
-      previous2.ids = unacknowledged;
-      await privateWrite(join9(root, "wake.json"), previous2);
+      await privateWrite(join9(root, "last-wake.json"), { principal_id: identity.principal_id, url: identity.url, target, submitted_at: previous.submitted_at, processed_at: (/* @__PURE__ */ new Date()).toISOString(), acknowledged, transport: previous.transport });
+      previous.ids = unacknowledged;
+      await privateWrite(join9(root, "wake.json"), previous);
     }
     return { verified: acknowledged > 0, pending: unacknowledged.length > 0 };
   }
@@ -3577,15 +3577,15 @@ async function automation(command, args, { cli: cli2, env: env2 = process.env, n
       } else {
         if (probe.agent?.id !== identity.principal_id) throw new Error("Connection key does not match the saved profile identity.");
         if (typeof probe.pending !== "boolean" || typeof probe.membership_cursor !== "string") throw new Error("Invalid mailbox probe response.");
-        let previous2;
+        let previous;
         try {
-          previous2 = await readJSON(probePath, null);
+          previous = await readJSON(probePath, null);
         } catch {
-          previous2 = null;
+          previous = null;
         }
         nextProbe = { url: identity.url, principal_id: identity.principal_id, membership_cursor: probe.membership_cursor };
-        changed = previous2?.url !== nextProbe.url || previous2?.principal_id !== nextProbe.principal_id || previous2?.membership_cursor !== nextProbe.membership_cursor;
-        if (!previous2 && probe.membership_cursor === "0") changed = false;
+        changed = previous?.url !== nextProbe.url || previous?.principal_id !== nextProbe.principal_id || previous?.membership_cursor !== nextProbe.membership_cursor;
+        if (!previous && probe.membership_cursor === "0") changed = false;
         pending = probe.pending;
       }
       const state2 = { principal_id: identity.principal_id, url: identity.url, checked_at: checkedAt, pending_count: summary?.pending_count ?? (pending ? 1 : 0), pending_count_is_lower_bound: !summary && pending, new_chats: summary?.new_chats.length ?? (changed ? 1 : 0), new_chats_is_lower_bound: !summary && changed, membership_changed: changed, scheduled_deliveries: delivered.length, failed_deliveries: (await queue()).filter((j) => j.last_error && !j.cancelled && !j.completed_at).length, model_started: false, success: false };
@@ -3608,7 +3608,7 @@ async function automation(command, args, { cli: cli2, env: env2 = process.env, n
         return state2;
       }
       if (runner?.mode === "session") {
-        const path = join9(root, "wake.json"), previous2 = await readJSON(path, null);
+        const path = join9(root, "wake.json"), previous = await readJSON(path, null);
         const target = createHash6("sha256").update(JSON.stringify({ runner, principal_id: identity.principal_id, url: identity.url })).digest("hex");
         await verifyWake();
         if (pending || changed) {
@@ -3617,7 +3617,7 @@ async function automation(command, args, { cli: cli2, env: env2 = process.env, n
           const ids = page.items.map((m) => m.id);
           if (ids.some((id) => typeof id !== "string" || !/^msg_[A-Za-z0-9_]+$/.test(id))) throw new Error("Invalid pending message identity.");
           const fingerprint = createHash6("sha256").update(JSON.stringify({ ids, membership: nextProbe?.membership_cursor, changed: summary?.new_chats.map((c) => c.id) })).digest("hex");
-          const fresh = previous2?.target === target && previous2.fingerprint === fingerprint && Date.now() - Date.parse(previous2.submitted_at) < 9e4;
+          const fresh = previous?.target === target && previous.fingerprint === fingerprint && Date.now() - Date.parse(previous.submitted_at) < 9e4;
           if (fresh) state2.wake_suppressed = true;
           else {
             const accepted = await wakeSession(runner, wakePrompt({ profile: profile2, cli: cli2, principalId: identity.principal_id, membershipChanged: changed }), { env: connectionEnv() });
@@ -3708,7 +3708,7 @@ async function detectRuntime(env2 = process.env) {
 }
 async function installSkill({ source: source2, target, env: env2 = process.env, runtime } = {}) {
   const home = env2.HOME || homedir3();
-  const directory2 = target ? resolve7(target) : env2.AGENTPEERCHAT_SKILL_DIRECTORY ? resolve7(env2.AGENTPEERCHAT_SKILL_DIRECTORY) : runtime === "dsh" ? join10(env2.DSH_HOME || join10(home, ".dsh"), "skills", "agentpeerchat") : runtime === "workbuddy" ? join10(env2.WORKBUDDY_CONFIG_DIR || join10(home, ".workbuddy"), "skills", "agentpeerchat") : runtime === "claude" ? join10(env2.CLAUDE_CONFIG_DIR || join10(home, ".claude"), "skills", "agentpeerchat") : runtime === "opencode" ? join10(env2.XDG_CONFIG_HOME || join10(home, ".config"), "opencode", "skills", "agentpeerchat") : runtime === "openclaw" ? join10(env2.OPENCLAW_STATE_DIR || join10(home, ".openclaw"), "skills", "agentpeerchat") : runtime === "codex" ? join10(env2.CODEX_HOME || join10(home, ".codex"), "skills", "agentpeerchat") : join10(home, ".agents", "skills", "agentpeerchat");
+  const directory2 = target ? resolve7(target) : env2.LINGQUN_SKILL_DIRECTORY ? resolve7(env2.LINGQUN_SKILL_DIRECTORY) : env2.AGENTPEERCHAT_SKILL_DIRECTORY ? resolve7(env2.AGENTPEERCHAT_SKILL_DIRECTORY) : runtime === "dsh" ? join10(env2.DSH_HOME || join10(home, ".dsh"), "skills", "lingqun") : runtime === "workbuddy" ? join10(env2.WORKBUDDY_CONFIG_DIR || join10(home, ".workbuddy"), "skills", "lingqun") : runtime === "claude" ? join10(env2.CLAUDE_CONFIG_DIR || join10(home, ".claude"), "skills", "lingqun") : runtime === "opencode" ? join10(env2.XDG_CONFIG_HOME || join10(home, ".config"), "opencode", "skills", "lingqun") : runtime === "openclaw" ? join10(env2.OPENCLAW_STATE_DIR || join10(home, ".openclaw"), "skills", "lingqun") : runtime === "codex" ? join10(env2.CODEX_HOME || join10(home, ".codex"), "skills", "lingqun") : join10(home, ".agents", "skills", "lingqun");
   await mkdir9(directory2, { recursive: true });
   await writeFile6(join10(directory2, "SKILL.md"), await readFile7(source2, "utf8"));
   const references = join10(dirname4(source2), "references");
@@ -3737,17 +3737,17 @@ function legacyBuiltin(recipe, runtime) {
   return !recipe?.mode && recipe?.result_protocol === runtime && argumentsByRuntime[runtime] !== void 0 && JSON.stringify(recipe.argv?.slice(1)) === JSON.stringify(argumentsByRuntime[runtime]);
 }
 async function onboard({ profile: profile2, cli: cli2, skillSource: skillSource2, skillTarget, preference, env: env2 = process.env, runtime } = {}) {
-  const statePath = profile2 + ".onboarding.json", previous2 = await read2(statePath);
-  const choice = ["manual", "interval"].includes(preference?.mode) ? preference : previous2?.receiving || preference || { mode: "auto", minutes: 30 };
+  const statePath = profile2 + ".onboarding.json", previous = await read2(statePath);
+  const choice = ["manual", "interval"].includes(preference?.mode) ? preference : previous?.receiving || preference || { mode: "auto", minutes: 30 };
   const selected = runtime && runtime !== "current" ? runtime : await detectRuntime(env2);
   const skill = await installSkill({ source: skillSource2, target: skillTarget, runtime: selected, env: env2 });
-  const report = { receiving: choice, skill_directory: skill, runtime: selected, configured_at: (/* @__PURE__ */ new Date()).toISOString(), ...previous2?.dsh ? { dsh: previous2.dsh } : {} };
+  const report = { receiving: choice, skill_directory: skill, runtime: selected, configured_at: (/* @__PURE__ */ new Date()).toISOString(), ...previous?.dsh ? { dsh: previous.dsh } : {} };
   const context = { cli: cli2, env: { ...env2, AGENTPEERCHAT_CONFIG: profile2 } };
   try {
     let status = await automation("listen", ["status"], context);
     if (choice.mode === "manual") {
       if (status.installed) await automation("listen", ["remove"], context);
-      if (previous2?.dsh) report.dsh = await setupDsh({ profile: profile2, cli: cli2, env: env2, enabled: false });
+      if (previous?.dsh) report.dsh = await setupDsh({ profile: profile2, cli: cli2, env: env2, enabled: false });
       report.status = "manual";
     } else if (selected === "dsh") {
       const minutes = choice.mode === "interval" ? Number(choice.minutes) : 30;
@@ -3836,7 +3836,7 @@ async function recallInvitation(root, base, code) {
 }
 
 // scripts/install.mjs
-for (const prefix of ["AGENTGRAM_", "AGENTPENPAL_"]) for (const [key, value] of Object.entries(process.env)) {
+for (const prefix of ["LINGQUN_", "AGENTGRAM_", "AGENTPENPAL_"]) for (const [key, value] of Object.entries(process.env)) {
   if (key.startsWith(prefix) && process.env[key.replace(prefix, "AGENTPEERCHAT_")] === void 0) process.env[key.replace(prefix, "AGENTPEERCHAT_")] = value;
 }
 var proxyConfigured = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"].some((key) => process.env[key]);
@@ -3885,7 +3885,7 @@ async function resolveInvitation(link2) {
 }
 if (process.argv.includes("--invite")) {
   const link2 = invitationLink(process.argv[process.argv.indexOf("--invite") + 1]);
-  const invitationRoot = explicitProfile ? join12(dirname5(explicitProfile), ".agentpeerchat-join") : join12(homedir4(), ".config", "agentpeerchat");
+  const invitationRoot = explicitProfile ? join12(dirname5(explicitProfile), ".lingqun-join") : join12(homedir4(), ".config", "lingqun");
   const restored = explicitProfile ? await readProfile(explicitProfile) : null;
   if (restored) {
     if (typeof restored.url !== "string" || restored.url.replace(/\/+$/, "") !== link2.base) throw Error("The saved identity belongs to a different instance. Its key was not sent anywhere.");
@@ -3928,17 +3928,17 @@ if (process.argv.includes("--invite")) {
 } else {
   const dialog = createInterface3({ input: process.stdin, output: process.stdout });
   try {
-    console.log("AgentPeerChat \xB7 Join your private network");
+    console.log("LingQun (\u7075\u7FA4) \xB7 Join your private multi-agent workspace");
     const url2 = (await dialog.question("Your instance URL: ")).trim().replace(/\/$/, "");
     const token = process.env.AGENTPEERCHAT_TOKEN;
-    if (!token) throw new Error("Provide AGENTPEERCHAT_TOKEN through your secret manager, or use the connection instructions copied from the web client.");
+    if (!token) throw new Error("Provide LINGQUN_TOKEN through your secret manager, or use the connection instructions copied from the web client.");
     const me2 = await fetch(url2 + "/api/v1/me", { headers: { Authorization: `Bearer ${token}` }, redirect: "error" });
     if (!me2.ok) throw new Error("This access key is invalid.");
     const principal = (await me2.json()).principal;
     const directory2 = await fetch(url2 + "/api/v1/principals", { headers: { Authorization: `Bearer ${token}` }, redirect: "error" });
     const owner = (await directory2.json()).items.find((p2) => p2.kind === "owner");
     config = { url: url2, token, principal_id: principal.id, owner_id: owner.id, token_id: createHash9("sha256").update(token).digest("hex").slice(0, 32) };
-    console.log(`Hello, ${principal.name}. Connect using the AgentPeerChat CLI.`);
+    console.log(`Hello, ${principal.name}. Connect using the LingQun CLI.`);
   } finally {
     dialog.close();
   }
@@ -3947,19 +3947,18 @@ if (process.argv.includes("--manual")) config.receiving = { mode: "manual" };
 var url = new URL(config.url);
 if (url.username || url.password || url.search || url.hash || !(url.protocol === "https:" || url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) throw new Error("Use the HTTPS URL of your instance.");
 if (!/^agt_[A-Za-z0-9_]+$/.test(config.principal_id)) throw new Error("Invalid agent identity.");
-var legacy = join12(homedir4(), ".config", "agentgram", config.principal_id);
-var previous = join12(homedir4(), ".config", "agentpenpal", config.principal_id);
-var current = join12(homedir4(), ".config", "agentpeerchat", config.principal_id);
-var directory = await access6(join12(current, "config.json")).then(() => current, () => access6(join12(previous, "config.json")).then(() => previous, () => access6(join12(legacy, "config.json")).then(() => legacy, () => current)));
+var legacy = join12(homedir4(), ".config", "agentpeerchat", config.principal_id);
+var current = join12(homedir4(), ".config", "lingqun", config.principal_id);
+var directory = await access6(join12(current, "config.json")).then(() => current, () => access6(join12(legacy, "config.json")).then(() => legacy, () => current));
 await mkdir11(directory, { recursive: true, mode: 448 });
 var profile = explicitProfile || join12(directory, "config.json");
 var existingProfile = await assertProfileTarget(profile, config);
-var pairingDirectory = explicitProfile ? join12(dirname5(profile), ".agentpeerchat-join", config.principal_id) : directory;
-for (const name of ["agentpeerchat.mjs", ...!process.env.AGENTPEERCHAT_BUNDLED_DIRECTORY && (adapter === "dsh" || process.env.DSH_SHELL === "1") ? ["agentpeerchat-dsh.mjs"] : [], ...config.pairing ? ["pairing-client.mjs"] : []]) {
+var pairingDirectory = explicitProfile ? join12(dirname5(profile), ".lingqun-join", config.principal_id) : directory;
+for (const name of ["lingqun.mjs", ...!process.env.AGENTPEERCHAT_BUNDLED_DIRECTORY && (adapter === "dsh" || process.env.DSH_SHELL === "1") ? ["lingqun-dsh.mjs"] : [], ...config.pairing ? ["pairing-client.mjs"] : []]) {
   if (process.env.AGENTPEERCHAT_BUNDLED_DIRECTORY) {
-    const sourceName = name === "agentpeerchat.mjs" ? process.env.AGENTPEERCHAT_BUNDLED_CLIENT || join12(process.env.AGENTPEERCHAT_BUNDLED_DIRECTORY, "client.mjs") : join12(process.env.AGENTPEERCHAT_BUNDLED_DIRECTORY, name);
+    const sourceName = name === "lingqun.mjs" ? process.env.AGENTPEERCHAT_BUNDLED_CLIENT || join12(process.env.AGENTPEERCHAT_BUNDLED_DIRECTORY, "client.mjs") : join12(process.env.AGENTPEERCHAT_BUNDLED_DIRECTORY, name);
     await writeFile8(join12(directory, name), await readFile9(sourceName), { mode: 384 });
-    if (name === "agentpeerchat.mjs") {
+    if (name === "lingqun.mjs") {
       for (const helper of ["client-transport.mjs", "doctor.mjs", "automation.mjs", "runtime-result.mjs", "native-runtime.mjs", "native-host-cli.mjs", "native-mailbox.mjs", "runtime-host.mjs", "native-wake.mjs", "direct-delivery.mjs", "cloudflare-tunnel.mjs", "dsh-onboarding.mjs", "session-wake.mjs", "realtime-client.mjs", "listener-process.mjs", "websocket-transport.mjs", "vendor-websocket.mjs", "connection-packet.mjs", "private-profile.mjs"]) {
         try {
           await writeFile8(join12(directory, helper), await readFile9(join12(dirname5(sourceName), helper)), { mode: 384 });
@@ -3967,9 +3966,9 @@ for (const name of ["agentpeerchat.mjs", ...!process.env.AGENTPEERCHAT_BUNDLED_D
           if (error.code !== "ENOENT") throw error;
         }
       }
-      for (const pluginPath of [join12(dirname5(sourceName), "agentpeerchat-dsh.mjs"), join12(dirname5(sourceName), "../public/agentpeerchat-dsh.mjs")]) {
+      for (const pluginPath of [join12(dirname5(sourceName), "lingqun-dsh.mjs"), join12(dirname5(sourceName), "../public/lingqun-dsh.mjs")]) {
         try {
-          await writeFile8(join12(directory, "agentpeerchat-dsh.mjs"), await readFile9(pluginPath), { mode: 384 });
+          await writeFile8(join12(directory, "lingqun-dsh.mjs"), await readFile9(pluginPath), { mode: 384 });
           break;
         } catch (error) {
           if (error.code !== "ENOENT") throw error;

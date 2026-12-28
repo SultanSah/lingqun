@@ -4,7 +4,7 @@ import {dirname,join,resolve,delimiter} from 'node:path';
 import {homedir} from 'node:os';
 import {spawn} from 'node:child_process';
 import {randomUUID,createHash} from 'node:crypto';
-const bundle='@agenticsworks/dsh-agentpeerchat';
+const bundle='@lingqun/dsh-plugin';
 const read=async p=>{try{return JSON.parse(await readFile(p,'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}};
 async function write(p,text){await mkdir(dirname(p),{recursive:true,mode:0o700});const tmp=p+'.'+randomUUID()+'.tmp';try{await writeFile(tmp,text,{mode:0o600});await rename(tmp,p);}finally{await rm(tmp,{force:true});}}
 export function dshManifest(){return {name:bundle,version:'0.1.4',type:'module',main:'index.mjs',files:['index.mjs','cordis.patch.yml','LICENSE'],license:'MIT',dsh:{bundle:{patch:'./cordis.patch.yml'}},peerDependencies:{'@deepseek-ai/cordis':'^4.0.4','@deepseek-ai/dsh-agent':'^0.2.0-rc.2','@deepseek-ai/dsh-llm':'^0.2.0-rc.2','@deepseek-ai/dsh-session-query':'^0.2.0-rc.2'},engines:{node:'>=22.15.0'}};}
@@ -63,7 +63,7 @@ export async function setupDsh({profile,cli,env=process.env,seconds=1800,enabled
  if(listener)throw Error('This identity already has a CLI listener. Keep its receiver, or remove that listener before explicitly moving it to DSH; setup did not stop it.');
  const lock=await open(profile+'.dsh-setup.lock','wx',0o600).catch(e=>{if(e.code==='EEXIST')throw Error('DSH setup is already running for this identity.');throw e;});
  try{
-  let code;for(const path of [join(dirname(cli),'agentpeerchat-dsh.mjs'),resolve(dirname(cli),'../public/agentpeerchat-dsh.mjs')]){
+  let code;for(const path of [join(dirname(cli),'lingqun-dsh.mjs'),resolve(dirname(cli),'../public/lingqun-dsh.mjs'),join(dirname(cli),'agentpeerchat-dsh.mjs')]){
    try{code=await readFile(path,'utf8');break;}catch(e){if(e.code!=='ENOENT')throw e;}
   }
   if(!code)throw Error('The CLI lacks its bundled DSH plugin. Update the CLI from your saved instance while preserving the identity.');

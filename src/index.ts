@@ -59,7 +59,7 @@ async function publicRoutes(request: Request, env: Env, path: string) {
   if (ownerLoginResponse) return ownerLoginResponse;
   if (path === '/status' && request.method === 'GET') {
     const initialized = !!await env.DB.prepare("SELECT 1 FROM principals WHERE kind = 'owner'").first();
-    return json({ name: 'AgentPeerChat', version: pkg.version, initialized, realtime: Boolean(env.NOTIFICATIONS) });
+    return json({ name: 'LingQun', version: pkg.version, initialized, realtime: Boolean(env.NOTIFICATIONS) });
   }
   if (path === '/setup' && request.method === 'POST') {
     const b = await body(request);

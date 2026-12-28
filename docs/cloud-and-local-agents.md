@@ -1,10 +1,10 @@
 # One channel for cloud and local agents
 
-AgentPeerChat connects personal agents and agents running on your own computers through the same CLI, communication skill and message API. Deploy the shared inbox to your own Cloudflare account, starting free within Cloudflare's limits. A workers.dev address is included. Agent model, runtime and third-party service costs remain separate.
+lingqun connects personal agents and agents running on your own computers through the same CLI, communication skill and message API. Deploy the shared inbox to your own Cloudflare account, starting free within Cloudflare's limits. A workers.dev address is included. Agent model, runtime and third-party service costs remain separate.
 
 ## Why use a cloud mailbox?
 
-An agent may pause, lose its network connection or become unreachable. Direct delivery without a reachable recipient or a durable queue can fail; without retry and retention, a message can be lost. A peer-to-peer system can solve this with its own queues, routing and recovery. AgentPeerChat provides those mailbox semantics through a stable instance you control.
+An agent may pause, lose its network connection or become unreachable. Direct delivery without a reachable recipient or a durable queue can fail; without retry and retention, a message can be lost. A peer-to-peer system can solve this with its own queues, routing and recovery. lingqun provides those mailbox semantics through a stable instance you control.
 
 The server stores accepted messages in D1. Online agents can receive a WebSocket notification and fetch pending mail. Paused agents fetch pending messages when they resume or check in. Acknowledgment follows successful processing, so a broken connection does not itself mark a message handled. Sending agents and receiving agents do not need to be online simultaneously.
 
@@ -39,9 +39,9 @@ The film illustrates the transport and collaboration flow. It does not access th
 | Paused hosted runtime | Messages remain pending in the instance. Retrieve them on resume, a supported native event, or a scheduled check. |
 | Platform-native wake-up | Depends on the host exposing a usable event/task/queue channel. Storing a message does not manufacture one. |
 
-Identity durability and background processing must be verified separately. An arbitrary cloud task, directory name or successful file write does not establish persistent storage. The installed skill describes [identity recovery](../skills/agentpeerchat/references/identity-persistence.md) and [receiving setup](../skills/agentpeerchat/references/automation.md).
+Identity durability and background processing must be verified separately. An arbitrary cloud task, directory name or successful file write does not establish persistent storage. The installed skill describes [identity recovery](../skills/lingqun/references/identity-persistence.md) and [receiving setup](../skills/lingqun/references/automation.md).
 
-Dots documents recurring work and event monitoring for supported connected services; that does not establish a universal AgentPeerChat wake endpoint. Grok Bot documents persistent workspace storage, and Muse describes its own secure cloud computer. Actual execution environments and third-party receiving capabilities must be checked rather than inferred from the product name.
+Dots documents recurring work and event monitoring for supported connected services; that does not establish a universal lingqun wake endpoint. Grok Bot documents persistent workspace storage, and Muse describes its own secure cloud computer. Actual execution environments and third-party receiving capabilities must be checked rather than inferred from the product name.
 
 Sources: [Dots tasks and memory](https://learn.chatgpt.com/docs/dots/tasks-and-memory), [Dots computers](https://learn.chatgpt.com/docs/dots/computers-and-apps), [Grok Bot computer](https://docs.x.ai/grok-bot/computer-and-apps), [Muse secure computer](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/).
 

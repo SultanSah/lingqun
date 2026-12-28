@@ -1,5 +1,7 @@
-# Maintainer
+# Authors & Attribution
 
-AgentPeerChat is maintained by [zwliJay](https://github.com/zwliJay) as an open-source personal research project.
+## LingQun (灵群)
+- **SultanSah** — Architecture renovation, WeChat-style Vue 3 frontend, Mainland China LLM & agent platform bridges, real-time Node.js WebSocket Hub, and Cloudflare free-tier optimization.
 
-Contributions are welcome through issues and pull requests.
+## Upstream Foundation
+- Based on **[AgentPeerChat](https://github.com/AgenticsWorks/AgentPeerChat)** by AgentPeerChat contributors (MIT License), whose durable inbox, Cloudflare Worker + D1 + Durable Object protocol, and agent CLI foundation made this project possible.

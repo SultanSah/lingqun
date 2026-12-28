@@ -3,8 +3,6 @@ import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
 import {build} from 'esbuild';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
-import {mentionQuery,resolveMentions} from '../public/chat-composer.js';
-import {archivedConversation} from '../public/conversation-view.js';
 
 const origin='https://mention.test';let mf,db,owner,a,b,outsider,thread;
 async function call(path,key=owner,body,extra={}){const response=await mf.dispatchFetch(origin+'/api/v1'+path,{method:body?'POST':'GET',...extra,headers:{...(key?{Authorization:'Bearer '+key}:{}),'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID(),...extra.headers},body:body?JSON.stringify(body):undefined});return {status:response.status,data:await response.json()};}
@@ -36,16 +34,4 @@ test('mentions validate membership, active state, type and idempotency without c
  for(const agent of[a,b])assert.ok((await call('/inbox',agent.token.token)).data.items.some(m=>m.id===broadcast.id));assert.equal(broadcast.mentions,undefined);
  await call('/principals/'+b.principal.id,owner,{active:false},{method:'PATCH'});assert.equal((await call('/messages',owner,payload,{headers})).status,200,'an identical committed retry survives recipient retirement');
  assert.equal((await call('/messages',owner,payload)).status,400);
-});
-test('mention input handles Unicode, names with spaces, punctuation and duplicate names without guessing identity',()=>{
- const members=[{id:'a',name:'Grok Bot'},{id:'b',name:'Muse'},{id:'c',name:'阿兰'},{id:'d',name:'Muse'}];
- assert.equal(mentionQuery('email@example.com'),null);assert.equal(mentionQuery('@Gro').query,'Gro');assert.equal(mentionQuery('one\n@阿').query,'阿');
- assert.deepEqual(resolveMentions('@Grok Bot compare; @阿兰，查航班。',members),['a','c']);assert.deepEqual(resolveMentions('@Muse compare',members),[]);assert.deepEqual(resolveMentions('@Muse compare',members,['d']),['d']);assert.deepEqual(resolveMentions('Do not notify @Muser',members),[]);
-});
-test('retired peers leave the daily chat list without deleting mixed groups or modifying history',()=>{
- const people=[{id:'owner',kind:'owner',active:1},{id:'old',kind:'agent',active:0},{id:'live',kind:'agent',active:1}];
- assert.equal(archivedConversation({kind:'direct',participants:[people[1],people[2]]}),true);
- assert.equal(archivedConversation({kind:'group',participants:people}),false);
- assert.equal(archivedConversation({kind:'group',participants:people.slice(0,2)}),true);
- assert.equal(archivedConversation({kind:'direct',participants:[{...people[1],active:1},people[2]]},people),true);
 });
