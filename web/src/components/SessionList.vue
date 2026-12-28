@@ -89,7 +89,10 @@ function previewText(thread: Thread): string {
   if (last.kind === 'image') body = '[图片]';
   else if (last.kind === 'file') body = '[文件]';
   else if (last.type === 'artifact') body = `[交付物] ${(last.content as { name?: string })?.name || '链接'}`;
-  else if (last.type === 'json') body = '[结构化数据]';
+  else if (last.type === 'json') {
+    const obj = last.content && typeof last.content === 'object' ? (last.content as Record<string, unknown>) : null;
+    body = obj?.card_type === 'task' && typeof obj.title === 'string' ? `[任务进度卡] ${obj.title}` : '[结构化数据]';
+  }
   else body = typeof last.content === 'string'
     ? last.content
         .replace(/```[\s\S]*?```/g, '[代码]')

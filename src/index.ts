@@ -17,6 +17,18 @@ import { bridgeRoutes, regenerateBridgeMessage, scheduleBridgeDispatch } from '.
 
 const VALID_KINDS: MessageKind[] = ['text', 'markdown', 'image', 'file', 'audio', 'card', 'system', 'json', 'url', 'artifact'];
 
+const UPSTREAM_VERSION_URL = 'https://raw.githubusercontent.com/SultanSah/lingqun/main/package.json';
+let cachedVersionCheck: { at: number; latest: string | null } | null = null;
+
+function isNewerSemver(latest: string, current: string): boolean {
+  const a = latest.replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
+  const b = current.replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
+  }
+  return false;
+}
+
 const json = (data: unknown, status = 200, headers: HeadersInit = {}) => new Response(JSON.stringify(data), {
   status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers }
 });
@@ -676,6 +688,29 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
       ORDER BY m.seq DESC LIMIT ?`).bind(...args, limit + 1).all<Omit<Message, 'content' | 'mentions'> & { content: string; recipients: string; mentions: string }>();
     const items = results.slice(0, limit).map(({ reply_to, mentions, ...m }) => ({ ...m, ...(reply_to ? { reply_to } : {}), ...(JSON.parse(mentions || '[]').length ? { mentions: JSON.parse(mentions) } : {}), content: JSON.parse(m.content), recipients: JSON.parse(m.recipients) }));
     return json({ items, next_cursor: items.length ? String(items.at(-1)!.seq) : null, has_more: results.length > limit });
+  }
+  if (path === '/version-check' && method === 'GET') {
+    owner(p);
+    const force = url.searchParams.get('force') === '1';
+    let latest: string | null = cachedVersionCheck && !force && Date.now() - cachedVersionCheck.at < 600_000
+      ? cachedVersionCheck.latest
+      : null;
+    if (!cachedVersionCheck || force || Date.now() - cachedVersionCheck.at >= 600_000) {
+      try {
+        const res = await fetch(UPSTREAM_VERSION_URL, { signal: AbortSignal.timeout(4000) });
+        if (res.ok) {
+          const data = await res.json() as { version?: string };
+          latest = typeof data.version === 'string' && /^\d+\.\d+\.\d+/.test(data.version.trim()) ? data.version.trim() : null;
+        }
+      } catch { /* Offline or unreachable upstream — degrade gracefully */ }
+      cachedVersionCheck = { at: Date.now(), latest };
+    }
+    return json({
+      current: pkg.version,
+      latest,
+      update_available: Boolean(latest && isNewerSemver(latest, pkg.version)),
+      repo_url: 'https://github.com/SultanSah/lingqun'
+    });
   }
   if (path === '/export' && method === 'GET') {
     owner(p);

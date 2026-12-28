@@ -22,11 +22,41 @@ const emit = defineEmits<{
   (e: 'reply', message: Message): void;
   (e: 'recall', message: Message): void;
   (e: 'regenerate', message: Message): void;
+  (e: 'approve-task', message: Message, title: string): void;
   (e: 'receipts', message: Message): void;
   (e: 'jump-to', messageId: string): void;
   (e: 'preview-image', url: string): void;
   (e: 'toast', text: string): void;
 }>();
+
+interface TaskCardData {
+  card_type: 'task';
+  title: string;
+  status?: 'queued' | 'working' | 'reviewing' | 'blocked' | 'done' | 'cancelled';
+  assignee?: string;
+  summary?: string;
+  task_id?: string;
+}
+
+const taskCard = computed<TaskCardData | null>(() => {
+  if (props.message.type !== 'json' || !props.message.content || typeof props.message.content !== 'object') return null;
+  const c = props.message.content as Record<string, unknown>;
+  if (c.card_type !== 'task' || typeof c.title !== 'string') return null;
+  return c as unknown as TaskCardData;
+});
+
+const taskStatusMeta = computed(() => {
+  const s = taskCard.value?.status || 'queued';
+  const map: Record<string, { label: string; cls: string }> = {
+    queued: { label: '准备中', cls: 'bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-200' },
+    working: { label: '进行中', cls: 'bg-blue-500/15 text-blue-600 dark:text-blue-400' },
+    reviewing: { label: '待验收', cls: 'bg-amber-500/15 text-amber-700 dark:text-amber-300' },
+    blocked: { label: '已阻塞', cls: 'bg-red-500/15 text-red-600 dark:text-red-400' },
+    done: { label: '已完成', cls: 'bg-[#07C160]/15 text-[#068A44] dark:text-[#6EE7A0]' },
+    cancelled: { label: '已取消', cls: 'bg-gray-200 dark:bg-gray-700 text-gray-500' }
+  };
+  return map[s] || map.queued;
+});
 
 const showReasoning = ref(Boolean(props.streaming));
 const showRawJson = ref(false);
@@ -72,6 +102,10 @@ const replySenderName = computed(() => {
 const replyExcerpt = computed(() => {
   if (!props.replyTarget) return '原消息已不可见';
   if (props.replyTarget.status === 'recalled') return '该消息已撤回';
+  if (props.replyTarget.type === 'json' && props.replyTarget.content && typeof props.replyTarget.content === 'object') {
+    const c = props.replyTarget.content as Record<string, unknown>;
+    if (c.card_type === 'task' && typeof c.title === 'string') return `[任务进度卡] ${c.title}`;
+  }
   return typeof props.replyTarget.content === 'string'
     ? props.replyTarget.content.slice(0, 80)
     : JSON.stringify(props.replyTarget.content).slice(0, 80);
@@ -221,7 +255,27 @@ async function copyMessage() {
           </template>
 
           <template v-else-if="message.type === 'json'">
-            <div class="space-y-1.5">
+            <div v-if="taskCard" class="min-w-[230px] max-w-[340px] space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-semibold opacity-70">任务进度卡</span>
+                <span class="px-2 py-0.5 rounded-full text-[10.5px] font-semibold" :class="taskStatusMeta.cls">
+                  {{ taskStatusMeta.label }}
+                </span>
+              </div>
+              <div class="text-[13.5px] font-semibold leading-snug">{{ taskCard.title }}</div>
+              <div v-if="taskCard.assignee" class="text-[11.5px] opacity-75">负责人：{{ taskCard.assignee }}</div>
+              <p v-if="taskCard.summary" class="text-[12px] opacity-85 whitespace-pre-wrap leading-relaxed">{{ taskCard.summary }}</p>
+              <div v-if="taskCard.status === 'reviewing' && isOwner" class="pt-1">
+                <button
+                  type="button"
+                  @click.stop="emit('approve-task', message, taskCard.title)"
+                  class="w-full py-1.5 px-3 rounded-md bg-[#07C160] hover:bg-[#06AD56] text-white text-xs font-medium cursor-pointer"
+                >
+                  通过验收
+                </button>
+              </div>
+            </div>
+            <div v-else class="space-y-1.5">
               <div class="text-[11px] font-semibold opacity-70 uppercase tracking-wide">结构化消息</div>
               <pre class="p-2.5 rounded bg-[#1E2028] text-[#E6EAF2] text-[12px] overflow-x-auto max-h-72">{{ JSON.stringify(message.content, null, 2) }}</pre>
             </div>

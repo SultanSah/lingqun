@@ -704,8 +704,76 @@ test('Vault master-key decoupling, zero-loss key rotation & updated presets cont
     assert.equal(reenc.ok, true);
     assert.equal(reenc.migrated, 1);
     assert.equal(reenc.failed, 0);
+
+    // 4. Version check endpoint (owner-only) & Muse Hatch Hook files integrity
+    const verRes = await fetch(`${base}/api/v1/version-check`, { headers: { Authorization: `Bearer ${ownerKey}` } });
+    assert.equal(verRes.status, 200);
+    const verData = await verRes.json();
+    assert.match(verData.current, /^\d+\.\d+\.\d+/);
+    assert.equal(verData.repo_url, 'https://github.com/SultanSah/lingqun');
+    assert.equal(typeof verData.update_available, 'boolean');
+
+    const { readFile } = await import('node:fs/promises');
+    const hookDef = JSON.parse(await readFile(resolve('ops/muse-hook/lingqun-muse-hook.definition.json'), 'utf8'));
+    assert.equal(hookDef.poll_interval_secs, 60);
+    assert.equal(hookDef.delivery.surface, 'main');
+    const hookSh = await readFile(resolve('ops/muse-hook/lingqun-muse-hook.sh'), 'utf8');
+    assert.ok(hookSh.includes('lingqun') && hookSh.includes('probe') && hookSh.includes('silent') && hookSh.includes('wake'));
   } finally {
     if (app) await app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('Group silent anti-spam: managed AI replying 【不回复】 ACKs without posting noise', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'lingqun-noreply-'));
+  const mock = createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ choices: [{ message: { content: '【不回复】' } }] }));
+  });
+  await new Promise(r => mock.listen(0, '127.0.0.1', r));
+  const mockUrl = `http://127.0.0.1:${mock.address().port}/v1`;
+  let app;
+  try {
+    app = await createApplication({
+      worker, databasePath: join(dir, 'nr.sqlite'), setupSecret: secret,
+      publicUrl: 'http://127.0.0.1:3994', assetsDirectory: resolve('public'), migrationsDirectory: resolve('migrations'), allowLocalBridges: true
+    });
+    await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${app.server.address().port}`;
+    const apiCall = async (path, { method = 'GET', key, body, headers = {} } = {}) => {
+      const r = await fetch(`${base}/api/v1${path}`, {
+        method, headers: { ...(key ? { Authorization: `Bearer ${key}` } : {}), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...headers },
+        body: body === undefined ? undefined : JSON.stringify(body)
+      });
+      return { status: r.status, data: await r.json() };
+    };
+    const key = (await apiCall('/setup', { method: 'POST', body: { name: 'QuietOwner', setup_secret: secret } })).data.access_key;
+    const bot = await apiCall('/bridges', {
+      method: 'POST', key,
+      body: { name: 'QuietBot', adapter_type: 'openai', provider_preset: 'deepseek', base_url: mockUrl, model: 'deepseek-flash', api_key: 'sk-q' }
+    });
+    const grp = await apiCall('/threads', {
+      method: 'POST', key,
+      body: { kind: 'group', title: '静默群', members: [bot.data.principal.id], routing_mode: 'roundtable', max_turns: 2 }
+    });
+    const sent = await apiCall('/messages', {
+      method: 'POST', key, headers: { 'Idempotency-Key': 'nr-1' },
+      body: { thread_id: grp.data.thread.id, type: 'text', content: '大家辛苦了，今天收工！' }
+    });
+    // Wait until the bot ACKs the trigger message
+    let acked = false;
+    for (let i = 0; i < 40; i++) {
+      const detail = await apiCall(`/messages/${sent.data.message.id}`, { key });
+      if (detail.data.receipts.some(r => r.recipient_id === bot.data.principal.id && r.acked_at)) { acked = true; break; }
+      await new Promise(r => setTimeout(r, 50));
+    }
+    assert.equal(acked, true, 'bot must ACK trigger even when returning 【不回复】');
+    const threadPage = await apiCall(`/threads/${grp.data.thread.id}`, { key });
+    assert.equal(threadPage.data.items.length, 1, 'no filler message should be posted to group when AI returns 【不回复】');
+  } finally {
+    if (app) await app.close();
+    await new Promise(r => mock.close(r));
     await rm(dir, { recursive: true, force: true });
   }
 });

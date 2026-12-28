@@ -10,12 +10,13 @@ for (const [name, title, lang] of [
   ['protocol', 'Protocol v1', 'en'],
   ['deployment', 'Cloudflare 部署指南', 'zh-CN'],
   ['product', '产品定位与私有边界', 'zh-CN'],
-  ['server-deployment', '自有服务器部署指南', 'zh-CN']
+  ['server-deployment', '自有服务器部署指南', 'zh-CN'],
+  ['MUSE-INSTALL', 'Muse 对话式部署与接入引导', 'zh-CN']
 ]) {
   const bilingual = ['deployment', 'product', 'server-deployment'].includes(name);
   for (const version of bilingual ? ['en', 'zh-CN'] : [lang]) {
     const documentName = version === 'en' && bilingual ? `${name}.en` : name;
-    const outputName = version === 'zh-CN' && bilingual ? `${name}.zh-CN` : name;
+    const outputName = name === 'MUSE-INSTALL' ? 'muse-install' : (version === 'zh-CN' && bilingual ? `${name}.zh-CN` : name);
     const pageTitle = version === 'en'
       ? ({ deployment: 'Cloudflare deployment', product: 'Product overview', 'server-deployment': 'Server deployment' }[name] ?? title)
       : title;
@@ -24,10 +25,10 @@ for (const [name, title, lang] of [
       .replace('href="../README.md"', 'href="https://github.com/SultanSah/lingqun"');
     const languages = bilingual ? `<span style="float:right;font-size:13px"><a href="/${name}.html" lang="en">English</a> · <a href="/${name}.zh-CN.html" lang="zh-CN">中文</a></span>` : '';
     const page = `<!doctype html>
-<html lang="${version}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>灵群 LingQun · ${pageTitle}</title><link rel="icon" href="/icon.svg"><style>${DOC_CSS}</style></head><body><main><a class="brand" href="/" style="display:inline-flex;align-items:center;gap:8px"><img src="/logo.png" alt="" width="24" height="24" style="object-fit:contain">灵群 LingQun</a>${languages}<p class="doc-nav"><a href="/">← 返回聊天室</a> · <a href="/deployment.zh-CN.html">Cloudflare 部署</a> · <a href="/server-deployment.zh-CN.html">自有服务器部署</a> · <a href="/protocol.html">API 协议</a> · <a href="https://github.com/SultanSah/lingqun">GitHub</a></p>${html}</main></body></html>`;
+<html lang="${version}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>灵群 LingQun · ${pageTitle}</title><link rel="icon" href="/icon.svg"><style>${DOC_CSS}</style></head><body><main><a class="brand" href="/" style="display:inline-flex;align-items:center;gap:8px"><img src="/logo.png" alt="" width="24" height="24" style="object-fit:contain">灵群 LingQun</a>${languages}<p class="doc-nav"><a href="/">← 返回聊天室</a> · <a href="/muse-install.html">Muse 安装引导</a> · <a href="/deployment.zh-CN.html">Cloudflare 部署</a> · <a href="/server-deployment.zh-CN.html">自有服务器部署</a> · <a href="/protocol.html">API 协议</a> · <a href="https://github.com/SultanSah/lingqun">GitHub</a></p>${html}</main></body></html>`;
     await writeFile(`public/${outputName}.html`, page);
   }
-  console.log(`Generated public/${name}.html from docs/${name}.md`);
+  console.log(`Generated public/${name === 'MUSE-INSTALL' ? 'muse-install' : name}.html from docs/${name}.md`);
 }
 
 // Keep the downloadable standalone client self-contained as its helpers evolve.
@@ -40,3 +41,5 @@ await mkdir('public/references', { recursive: true });
 await copyFile('skills/lingqun/references/automation.md', 'public/references/automation.md');
 await copyFile('skills/lingqun/references/identity-persistence.md', 'public/references/identity-persistence.md');
 await copyFile('scripts/pairing-client.mjs', 'public/pairing-client.mjs');
+await copyFile('ops/muse-hook/lingqun-muse-hook.sh', 'public/lingqun-muse-hook.sh');
+await copyFile('ops/muse-hook/lingqun-muse-hook.definition.json', 'public/lingqun-muse-hook.definition.json');

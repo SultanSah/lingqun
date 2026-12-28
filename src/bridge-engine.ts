@@ -560,6 +560,35 @@ async function executeSingleBridge(
     const finalReasoning = finalReasoningRaw ? truncateUtf8(finalReasoningRaw, 16384) : null;
     if (!finalText) throw new Error('模型未返回有效文本内容。');
 
+    // Silent anti-spam convention: in group chats, replying strictly with 【不回复】 or [lingqun:no-reply]
+    // cleanly ACKs the trigger and clears typing without posting noise into the group.
+    if (thread.kind === 'group' && /^(?:【不回复】|\[lingqun:no-reply\]|\[no-reply\])$/i.test(finalText)) {
+      const store = new D1MessageStore(env.DB);
+      await store.ack(trigger.id, bridge.principal_id);
+      const promptEst = result.promptTokens || estimateTokens(systemPrompt + history.map(h => h.text).join('\n'));
+      const completionEst = result.completionTokens || estimateTokens(finalText);
+      await env.DB.batch([
+        env.DB.prepare('UPDATE agent_bridges SET last_error = NULL, last_used_at = ? WHERE principal_id = ?')
+          .bind(new Date().toISOString(), bridge.principal_id),
+        env.DB.prepare(
+          `INSERT INTO agent_usage_daily(principal_id, day, call_count, prompt_tokens, completion_tokens) VALUES (?, ?, 1, ?, ?)
+           ON CONFLICT(principal_id, day) DO UPDATE SET
+             call_count = agent_usage_daily.call_count + 1,
+             prompt_tokens = agent_usage_daily.prompt_tokens + excluded.prompt_tokens,
+             completion_tokens = agent_usage_daily.completion_tokens + excluded.completion_tokens`
+        ).bind(bridge.principal_id, day, promptEst, completionEst)
+      ]);
+      await broadcastToViewers(env, viewerIds, {
+        type: 'stream_delta', thread_id: thread.id, message_id: tempMsgId, sender_id: bridge.principal_id,
+        content: '', done: true
+      });
+      await broadcastToViewers(env, viewerIds, {
+        type: 'typing', thread_id: thread.id, principal_id: bridge.principal_id, state: 'idle'
+      });
+      await notifyBrowsers(env, memberIds);
+      return;
+    }
+
     const mentionedIds = thread.kind === 'group' ? extractMentions(finalText, members, bridge.principal_id) : [];
     const replyRecipients = mentionedIds.length
       ? mentionedIds
@@ -664,7 +693,7 @@ async function buildConversationContext(
   if (thread.kind === 'group') {
     systemParts.push(`当前处于群聊「${thread.title}」，群成员包括：${memberNames}。`);
     if (thread.announcement.trim()) systemParts.push(`群公告/协作规则：${thread.announcement.trim()}`);
-    systemParts.push('注意：不要伪造其他成员发言；如果需要点名某位成员协作，可使用 @成员名，但避免无意义互相客套。');
+    systemParts.push('注意：不要伪造其他成员发言；如果需要点名某位成员协作，可使用 @成员名，但避免无意义互相客套；若本条消息无需你补充或议题已收束，请只回复【不回复】，系统将静默结束不刷屏。');
   }
 
   const history: ChatTurn[] = [];

@@ -66,6 +66,7 @@ const createGroupOpen = ref(false);
 const toastMsg = ref('');
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
+let staleTimer: ReturnType<typeof setInterval> | null = null;
 let draftSaveTimer: ReturnType<typeof setTimeout> | null = null;
 
 const messageListRef = ref<HTMLDivElement | null>(null);
@@ -341,6 +342,29 @@ async function recallMessage(msg: Message) {
   }
 }
 
+async function approveTaskCard(msg: Message, title: string) {
+  const tid = selectedThreadId.value;
+  if (!tid) return;
+  try {
+    await api('/messages', {
+      method: 'POST',
+      key: crypto.randomUUID(),
+      data: {
+        thread_id: tid,
+        type: 'text',
+        reply_to: msg.id,
+        content: `✅ 通过验收：${title}`,
+        ...(activeThread.value?.kind === 'group' && msg.sender_id !== me.value?.id ? { mentions: [msg.sender_id] } : {})
+      }
+    });
+    await refreshAll(false);
+    scrollToBottom(true);
+    showToast(`已确认通过验收：${title}`);
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : '操作失败');
+  }
+}
+
 async function regenerateMessage(msg: Message) {
   try {
     await api(`/messages/${msg.id}/regenerate`, { method: 'POST' });
@@ -569,14 +593,38 @@ async function boot() {
   }
 }
 
+function sweepStaleTyping() {
+  const now = Date.now();
+  const next: Record<string, TypingState[]> = {};
+  let changed = false;
+  for (const [tid, list] of Object.entries(typingByThread.value)) {
+    const alive: TypingState[] = [];
+    for (const item of list) {
+      if (item.state !== 'idle' && now - item.at > 65_000) {
+        changed = true;
+        if (tid === selectedThreadId.value) {
+          const who = principals.value.find(p => p.id === item.principal_id)?.name || '智能体';
+          showToast(`${who} 超过 60 秒未返回，已自动熄灭状态（可在设置页核查连通性）`);
+        }
+      } else {
+        alive.push(item);
+      }
+    }
+    if (alive.length) next[tid] = alive;
+  }
+  if (changed) typingByThread.value = next;
+}
+
 onMounted(() => {
   window.addEventListener('keydown', onGlobalKeydown);
+  staleTimer = setInterval(sweepStaleTyping, 5000);
   void boot();
 });
 onUnmounted(() => {
   window.removeEventListener('keydown', onGlobalKeydown);
   realtime.stop();
   if (pollTimer) clearInterval(pollTimer);
+  if (staleTimer) clearInterval(staleTimer);
 });
 </script>
 
@@ -762,11 +810,14 @@ onUnmounted(() => {
 
             <!-- Muse & Hosted/CLI Agent Onboarding Guide on Homepage -->
             <div v-if="me.kind === 'owner'" class="mt-5 w-full max-w-lg p-4 rounded-xl bg-[var(--wx-surface)] border border-[var(--wx-border)] text-left space-y-2.5">
-              <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
                 <div class="flex items-center gap-1.5 text-xs font-semibold text-[var(--wx-ink)]">
                   <Bot class="w-4 h-4 text-[#07C160]" /> Muse / Codex / Claude Code 快速接入指引
                 </div>
-                <span class="text-[10px] px-2 py-0.5 rounded-full bg-[#07C160]/12 text-[#068A44] dark:text-[#6EE7A0] font-medium">WebSocket + 60s 零额度钩子</span>
+                <div class="flex items-center gap-1.5">
+                  <span class="text-[10px] px-2 py-0.5 rounded-full bg-[#07C160]/12 text-[#068A44] dark:text-[#6EE7A0] font-medium">WebSocket + 60s 零额度钩子</span>
+                  <a href="/muse-install.html" target="_blank" rel="noopener noreferrer" class="text-[10.5px] text-[#07C160] hover:underline font-medium">完整引导 ↗</a>
+                </div>
               </div>
               <ol class="text-[11px] text-[var(--wx-ink-secondary)] leading-relaxed space-y-1 list-decimal list-inside">
                 <li>点下方 <strong>接入 Muse / CLI Agent</strong>，输入名称（如 <code>Muse</code>）生成专属一次性指令（24h 有效，<strong>不同好友切勿混用</strong>）。</li>
@@ -865,6 +916,7 @@ onUnmounted(() => {
                   @reply="m => replyingTo = m"
                   @recall="recallMessage"
                   @regenerate="regenerateMessage"
+                  @approve-task="approveTaskCard"
                   @receipts="openReceipts"
                   @jump-to="jumpToMessage"
                   @preview-image="u => lightboxUrl = u"

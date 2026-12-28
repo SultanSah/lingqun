@@ -53,6 +53,22 @@ const newlyMintedKey = ref('');
 const newInviteUrl = ref('');
 const exporting = ref(false);
 const reencrypting = ref(false);
+const versionInfo = ref<{ current: string; latest: string | null; update_available: boolean; repo_url: string } | null>(null);
+const checkingVersion = ref(false);
+
+async function checkVersion(force = false) {
+  if (props.me.kind !== 'owner') return;
+  checkingVersion.value = true;
+  try {
+    versionInfo.value = await api(`/version-check${force ? '?force=1' : ''}`);
+  } catch { /* ignore */ }
+  finally { checkingVersion.value = false; }
+}
+
+async function copyMuseUpgradePrompt() {
+  const prompt = `请把我的灵群实例（当前 ${location.origin}）无损升级到 https://github.com/SultanSah/lingqun 最新 main 分支，严格遵守：\n1. 绝不删 Worker、绝不重置 D1 数据库、绝不改动现有 SETUP_SECRET；\n2. 备份并原样保留部署副本里的 wrangler.jsonc（用 git diff --cached -- wrangler.jsonc 确认为空）后再同步代码并推送发布；\n3. 升级完成后复用你原有的 LINGQUN_CONFIG 身份重装 /lingqun-cli.tgz，运行 lingqun setup --every 1m（或更新 Hatch Hook），跑 lingqun doctor 确认 identity/mailbox/realtime 三项 pass；\n4. 全程不在聊天输出任何密钥明文，完成后通知我强刷页面并实测回复。`;
+  if (await copyToClipboard(prompt)) emit('toast', '已复制给 Muse 的无损升级指令');
+}
 
 async function loadManagementData() {
   loadingDiag.value = true;
@@ -211,7 +227,10 @@ function stateBadge(row: ReceivingRow) {
   return { text: '休眠 / 离线', cls: 'bg-gray-200 dark:bg-gray-700 text-[var(--wx-muted)]' };
 }
 
-onMounted(() => { void loadManagementData(); });
+onMounted(() => {
+  void loadManagementData();
+  void checkVersion(false);
+});
 </script>
 
 <template>
@@ -392,6 +411,36 @@ onMounted(() => { void loadManagementData(); });
             <Loader2 v-if="reencrypting" class="w-3.5 h-3.5 animate-spin" />
             {{ reencrypting ? '重加密中…' : '使用当前主密钥重加密全部 Key' }}
           </button>
+        </div>
+      </section>
+
+      <!-- 4c. Version Check & 1-Click Muse Upgrade Prompt -->
+      <section v-if="me.kind === 'owner'" class="p-5 rounded-2xl bg-[var(--wx-surface)] border border-[var(--wx-border)] space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-sm font-semibold text-[var(--wx-ink)] flex items-center gap-2">
+            <span>灵群版本与无损升级</span>
+            <span
+              v-if="versionInfo"
+              class="px-2 py-0.5 rounded-full text-[10.5px] font-mono font-medium"
+              :class="versionInfo.update_available ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400' : 'bg-black/[0.06] dark:bg-white/[0.08] text-[var(--wx-muted)]'"
+            >
+              {{ versionInfo.update_available ? `发现新版 v${versionInfo.latest}（当前 v${versionInfo.current}）` : `v${versionInfo.current}（已是最新）` }}
+            </span>
+          </h2>
+          <button type="button" :disabled="checkingVersion" @click="checkVersion(true)" class="text-[var(--wx-muted)] hover:text-[#07C160] flex items-center gap-1 cursor-pointer">
+            <RefreshCw class="w-3.5 h-3.5" :class="checkingVersion ? 'animate-spin' : ''" /> 检查更新
+          </button>
+        </div>
+        <p class="text-[11.5px] text-[var(--wx-muted)] leading-relaxed">
+          升级只需同步源码并保留原 <code>wrangler.jsonc</code>，D1 增量迁移自动执行，聊天记录与密钥 100% 保留。
+        </p>
+        <div class="flex flex-wrap items-center gap-2 pt-0.5">
+          <button type="button" @click="copyMuseUpgradePrompt" class="px-3 py-1.5 rounded-lg bg-[#07C160] hover:bg-[#06AD56] text-white font-medium flex items-center gap-1.5 cursor-pointer">
+            <Copy class="w-3.5 h-3.5" /> 复制给 Muse 的无损升级指令
+          </button>
+          <a href="/muse-install.html" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-lg border border-[var(--wx-border)] hover:bg-[var(--wx-list-hover)] text-[var(--wx-ink)] font-medium">
+            查看 Muse 安装/升级引导 ↗
+          </a>
         </div>
       </section>
 
