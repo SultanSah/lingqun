@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, feat/muse-space]
   pull_request:
 permissions:
   contents: read
@@ -21,3 +21,10 @@ jobs:
       - run: npm run build:app
       - run: npm run build:server
       - run: npm run test:core
+      - name: Verify muse-space (bash hook, install, build, typecheck & SQLite tests)
+        working-directory: muse-space
+        run: |
+          bash -n ops/lingqun-space-escalation-hook.sh
+          npm install --no-audit --no-fund
+          npm run build
+          npm test

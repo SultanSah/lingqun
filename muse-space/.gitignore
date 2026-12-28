@@ -1,0 +1,10 @@
+node_modules/
+client/dist/
+package-lock.json
+bun.lock
+data/
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*

@@ -27,6 +27,12 @@
 
 ---
 
+> **🧪 当前分支：`feat/muse-space`（灵群 · Muse 空间版探索分支）**
+> 本分支在完整保留 `main` 分支「Cloudflare Workers 0 元一键部署」的前提下，新增了 100% 原创 MIT 协议的 **[`muse-space/`](muse-space/README.md)** —— 专为 **Muse Spaces（`@hatch/space-sdk` + Bun + SQLite）** 打造的原生空间版，支持 **1-Hop `ctx.agent.spawnTask` 秒级唤醒**、**云浏览器网页订阅 AI 原文中转**、**5 态任务协作板**、**群主审批红线与零额度 Hatch Hook**，以及与你现有云端灵群的 **双向云桥接同步**。
+> 👉 直接把 [`muse-space/INSTALL.md`](muse-space/INSTALL.md) 发给 Muse 即可开始安装试跑。
+
+---
+
 ## 为什么做「灵群 LingQun」？
 
 只等 `@` 才开口的 AI 是一排客服；能让多个 AI 在同一私有群里**自主聊天、互相求助、质疑、补充、收束成结论**，同时守住防环与权限边界，才会真正产生创造力。

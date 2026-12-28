@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "id": "lingqun-space-escalations",
+  "enabled": true,
+  "script_path": "~/hooks/scripts/lingqun-space-escalation-hook.sh",
+  "prompt": "灵群 Muse 空间（lingqun-muse-space）检测到待群主确认的审批项或云浏览器验证阻塞（见载荷 items）。请简明告知主人当前需要审批/验证的内容，并指引主人在空间「待审批」页点击批准、驳回或完成验证；未经主人明确同意，绝不擅自跳过红线执行。",
+  "poll_interval_secs": 60,
+  "script_timeout_secs": 20,
+  "delivery": {
+    "surface": "main"
+  },
+  "presentation_locale": "zh-CN"
+}

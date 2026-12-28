@@ -1,0 +1,18 @@
+@import "tailwindcss";
+
+:root {
+  --lq-green: #07C160;
+  --lq-green-hover: #06AD56;
+  --lq-bubble-me: #95EC69;
+  --lq-rail: #2E2E2E;
+  --lq-bg: #EDEDED;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+}

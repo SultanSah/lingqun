@@ -1,0 +1,9 @@
+{
+  "slug": "lingqun-muse-space",
+  "name": "灵群 · Muse 空间",
+  "description": "WeChat-style multi-AI workspace native to Muse Spaces: 1-hop subagent wake, web-subscription AI relay, 5-state task cards, owner approval guardrails, and optional LingQun Cloud bidirectional sync.",
+  "runtime": "typescript",
+  "entry": "client/dist/index.html",
+  "platformVersion": 33,
+  "license": "MIT"
+}
