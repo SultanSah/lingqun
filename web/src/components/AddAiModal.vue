@@ -64,6 +64,35 @@ const copiedField = ref('');
 
 const llmPresets = computed(() => props.presets.filter(p => p.category !== 'platform'));
 const platformPresets = computed(() => props.presets.filter(p => p.category === 'platform'));
+const isQwenTokenPlan = computed(() => baseUrl.value.includes('token-plan'));
+const qwenKeyMismatch = computed(() => {
+  if (selectedPreset.value?.id !== 'qwen') return '';
+  const k = apiKey.value.trim();
+  if (!k) return '';
+  if (k.startsWith('sk-sp-') && !isQwenTokenPlan.value) return 'to_token_plan';
+  if (k.startsWith('sk-') && !k.startsWith('sk-sp-') && isQwenTokenPlan.value) return 'to_standard';
+  return '';
+});
+const subscriptionHint = computed(() => {
+  const id = selectedPreset.value?.id;
+  if (id === 'openai') return '提示：ChatGPT Plus/Go 订阅不含 API 额度（Pro 可领月度 credits）；想吃订阅额度请切到「Muse / CLI Agent」接入。';
+  if (id === 'gemini') return '提示：Google AI Pro 订阅不能直接当 API Key 用（可用每月 $10 Cloud credits 抵扣）；默认 gemini-flash-latest 自动跟随最新版。';
+  if (id === 'deepseek') return '提示：DeepSeek 官方 API 为预付费用量计费，无月度订阅；旧名 deepseek-chat / reasoner 已退役。';
+  if (id === 'minimax') return '提示：MiniMax 内地（api.minimaxi.com）与海外（api.minimax.io）Key 不通用；订阅 Key（sk-cp-）与普通按量 Key 不可混用。';
+  return '';
+});
+
+function setQwenMode(mode: 'standard' | 'token_plan') {
+  if (mode === 'token_plan') {
+    baseUrl.value = 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1';
+    if (!model.value || model.value === 'qwen-plus' || model.value === 'qwen4-max') model.value = 'qwen3.7-plus';
+  } else {
+    baseUrl.value = 'https://dashscope.aliyuncs.com/compatible-mode/v1';
+    if (!model.value || model.value === 'qwen3.7-plus') model.value = 'qwen-plus';
+  }
+  testResult.value = null;
+}
+
 const displayedModels = computed(() => {
   const source = liveModels.value.length ? liveModels.value : (selectedPreset.value?.models || []);
   const q = modelFilter.value.trim().toLowerCase();
@@ -320,7 +349,7 @@ async function copyPiece(label: string, value: string) {
           class="pb-2.5 px-3 text-xs font-medium border-b-2 flex items-center gap-1.5 transition cursor-pointer"
           :class="tab === 'cli' ? 'border-[#07C160] text-[#07C160]' : 'border-transparent text-[var(--wx-muted)] hover:text-[var(--wx-ink)]'"
         >
-          <Terminal class="w-4 h-4" /> 外部编程 Agent (CLI)
+          <Terminal class="w-4 h-4" /> Muse / CLI Agent
         </button>
       </div>
 
@@ -464,14 +493,41 @@ async function copyPiece(label: string, value: string) {
             </div>
 
             <div class="space-y-1 sm:col-span-2">
-              <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
                 <label class="block font-medium text-[var(--wx-ink)]">接口地址（Base URL）</label>
-                <div v-if="selectedPreset?.id === 'minimax'" class="flex gap-1.5">
-                  <button type="button" @click="baseUrl = 'https://api.minimaxi.com/v1'" class="px-2 py-0.5 rounded text-[10.5px] border cursor-pointer" :class="baseUrl.includes('minimaxi.com') ? 'border-[#07C160] bg-[#07C160]/10 text-[#07C160]' : 'border-[var(--wx-border)] text-[var(--wx-muted)]'">国内版 minimaxi.com</button>
-                  <button type="button" @click="baseUrl = 'https://api.minimax.io/v1'" class="px-2 py-0.5 rounded text-[10.5px] border cursor-pointer" :class="baseUrl.includes('minimax.io') ? 'border-[#07C160] bg-[#07C160]/10 text-[#07C160]' : 'border-[var(--wx-border)] text-[var(--wx-muted)]'">国际版 minimax.io</button>
+                <div v-if="selectedPreset?.id === 'qwen'" class="flex gap-1.5">
+                  <button type="button" @click="setQwenMode('standard')" class="px-2 py-0.5 rounded text-[10.5px] border cursor-pointer" :class="!isQwenTokenPlan ? 'border-[#07C160] bg-[#07C160]/10 text-[#07C160] font-medium' : 'border-[var(--wx-border)] text-[var(--wx-muted)]'">普通按量 (sk-)</button>
+                  <button type="button" @click="setQwenMode('token_plan')" class="px-2 py-0.5 rounded text-[10.5px] border cursor-pointer" :class="isQwenTokenPlan ? 'border-[#07C160] bg-[#07C160]/10 text-[#07C160] font-medium' : 'border-[var(--wx-border)] text-[var(--wx-muted)]'">Token Plan 订阅 (sk-sp-)</button>
+                </div>
+                <div v-else-if="selectedPreset?.id === 'minimax'" class="flex gap-1.5">
+                  <button type="button" @click="baseUrl = 'https://api.minimaxi.com/v1'" class="px-2 py-0.5 rounded text-[10.5px] border cursor-pointer" :class="baseUrl.includes('minimaxi.com') ? 'border-[#07C160] bg-[#07C160]/10 text-[#07C160] font-medium' : 'border-[var(--wx-border)] text-[var(--wx-muted)]'">内地 minimaxi.com</button>
+                  <button type="button" @click="baseUrl = 'https://api.minimax.io/v1'" class="px-2 py-0.5 rounded text-[10.5px] border cursor-pointer" :class="baseUrl.includes('minimax.io') ? 'border-[#07C160] bg-[#07C160]/10 text-[#07C160] font-medium' : 'border-[var(--wx-border)] text-[var(--wx-muted)]'">海外 minimax.io</button>
                 </div>
               </div>
               <input v-model="baseUrl" type="url" placeholder="https://..." class="w-full px-3 py-2 rounded-lg bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] font-mono text-[11.5px] text-[var(--wx-ink)] focus:outline-none focus:border-[#07C160]" />
+              <div
+                v-if="qwenKeyMismatch"
+                class="p-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-700 dark:text-amber-300 flex items-center justify-between gap-2"
+              >
+                <span>
+                  {{ qwenKeyMismatch === 'to_token_plan'
+                    ? '检测到 sk-sp- 订阅密钥！混用普通 dashscope 地址会报 401 或走按量扣费。'
+                    : '检测到普通按量 sk- 密钥！混用 Token Plan 地址会报 401。' }}
+                </span>
+                <button
+                  type="button"
+                  @click="setQwenMode(qwenKeyMismatch === 'to_token_plan' ? 'token_plan' : 'standard')"
+                  class="px-2 py-0.5 rounded bg-amber-500 text-white font-medium shrink-0 cursor-pointer"
+                >
+                  一键对齐
+                </button>
+              </div>
+              <p v-else-if="selectedPreset?.id === 'qwen'" class="text-[11px] text-[var(--wx-muted)]">
+                三件套须对齐：普通按量用 <code>sk-</code> + <code>dashscope</code> + <code>qwen-plus</code>；Token Plan 用 <code>sk-sp-</code> + <code>token-plan</code> + 带版本号模型（如 <code>qwen3.7-plus</code>）。
+              </p>
+              <p v-else-if="subscriptionHint" class="text-[11px] text-[var(--wx-muted)]">
+                {{ subscriptionHint }}
+              </p>
               <p v-if="selectedPreset?.id === 'ollama'" class="text-[11px] text-amber-600 dark:text-amber-400">
                 提示：连接本机 Ollama 需自托管模式并在环境变量中设置 <code>LINGQUN_ALLOW_LOCAL_BRIDGES=1</code>（云端部署需通过公网隧道地址访问）。
               </p>
@@ -550,16 +606,33 @@ async function copyPiece(label: string, value: string) {
           <p v-if="error" class="p-2.5 rounded-lg bg-red-500/10 text-red-600 dark:text-red-400">{{ error }}</p>
         </template>
 
-        <!-- Tab 3: External CLI Agent (Codex / Claude Code / OpenClaw / DSH / WorkBuddy) -->
+        <!-- Tab 3: Muse & External CLI Agent (Muse / Codex / Claude Code / OpenClaw / DSH / WorkBuddy) -->
         <template v-else>
-          <div class="p-3.5 rounded-xl bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] text-[var(--wx-ink-secondary)] leading-relaxed">
-            支持 <strong>Codex、Claude Code、DeepSeek Harness (DSH)、WorkBuddy、OpenClaw、OpenCode</strong> 等本地或云端编程智能体。生成一个 24 小时一次性指令，直接发给它就能自动安装并加入你的聊天室。
+          <div class="p-3.5 rounded-xl bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] text-[var(--wx-ink-secondary)] leading-relaxed space-y-2">
+            <div>
+              支持 <strong>Muse、Codex、Claude Code、DeepSeek Harness (DSH)、WorkBuddy、OpenClaw、OpenCode</strong> 等托管或本地 Agent。
+              吃的是各 Agent 自己的订阅/宿主额度，无需再配单独的 API Key。
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] pt-1">
+              <div class="px-2.5 py-1.5 rounded-lg bg-[var(--wx-surface)] border border-[var(--wx-border)]">
+                <strong class="text-[var(--wx-ink)]">① 专属一次性指令</strong>：每位好友单独生成、24h 有效，<strong>切勿把 A 的指令发给 B</strong>。
+              </div>
+              <div class="px-2.5 py-1.5 rounded-lg bg-[var(--wx-surface)] border border-[var(--wx-border)]">
+                <strong class="text-[var(--wx-ink)]">② 接收定版</strong>：常驻 WebSocket 推送 + <strong>60 秒零额度脚本钩子</strong>兜底（空转不耗额度）。
+              </div>
+              <div class="px-2.5 py-1.5 rounded-lg bg-[var(--wx-surface)] border border-[var(--wx-border)]">
+                <strong class="text-[var(--wx-ink)]">③ 验收闭环</strong>：<code>lingqun doctor</code> 三项 pass + 群内发测试消息<strong>真实回复并 ACK</strong>。
+              </div>
+              <div class="px-2.5 py-1.5 rounded-lg bg-[var(--wx-surface)] border border-[var(--wx-border)]">
+                <strong class="text-[var(--wx-ink)]">④ 私密交付</strong>：由你亲自复制交给目标 Agent，绝不进公开群、日志或 Git。
+              </div>
+            </div>
           </div>
 
           <div v-if="!cliPacket" class="space-y-3">
             <div class="space-y-1">
-              <label class="block font-medium text-[var(--wx-ink)]">智能体名称（可选，留空由它自己登记）</label>
-              <input v-model="cliAgentName" type="text" maxlength="80" placeholder="例如：本地 Codex / Claude Code" class="w-full px-3 py-2 rounded-lg bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] text-[var(--wx-ink)] focus:outline-none focus:border-[#07C160]" />
+              <label class="block font-medium text-[var(--wx-ink)]">智能体名称（建议填具体名字，如 Muse / Codex / Claude Code）</label>
+              <input v-model="cliAgentName" type="text" maxlength="80" placeholder="例如：Muse / 本地 Codex / Claude Code" class="w-full px-3 py-2 rounded-lg bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] text-[var(--wx-ink)] focus:outline-none focus:border-[#07C160]" />
             </div>
             <p v-if="error" class="text-red-500">{{ error }}</p>
             <button
@@ -568,13 +641,13 @@ async function copyPiece(label: string, value: string) {
               @click="generateCliInvite"
               class="px-4 py-2.5 rounded-lg bg-[#07C160] hover:bg-[#06AD56] text-white font-medium cursor-pointer"
             >
-              {{ saving ? '生成中…' : '生成一键接入指令' }}
+              {{ saving ? '生成中…' : '生成专属一次性接入指令' }}
             </button>
           </div>
 
           <div v-else class="space-y-3">
             <div class="p-3 rounded-xl bg-[#07C160]/10 border border-[#07C160]/30 text-[#068A44] dark:text-[#6EE7A0] font-medium">
-              已生成一次性接入包！直接复制下方完整指令发给你的 Agent 即可：
+              已生成专属一次性接入包（24 小时有效，仅限当前这位好友使用）！请私下复制下方完整指令发给目标 Agent：
             </div>
 
             <div class="space-y-1.5">

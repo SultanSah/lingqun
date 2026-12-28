@@ -163,8 +163,8 @@ async function exportAllHistory() {
               <span class="text-[11px] text-[#07C160] font-medium">生成指令 →</span>
             </div>
             <div>
-              <div class="text-sm font-semibold text-[var(--wx-ink)]">本地编程 Agent (CLI)</div>
-              <div class="text-[11px] text-[var(--wx-muted)] mt-0.5 leading-relaxed">接入 Codex、Claude Code、DeepSeek Harness、WorkBuddy、OpenClaw</div>
+              <div class="text-sm font-semibold text-[var(--wx-ink)]">Muse / 本地编程 Agent (CLI)</div>
+              <div class="text-[11px] text-[var(--wx-muted)] mt-0.5 leading-relaxed">接入 Muse、Codex、Claude Code、DSH、WorkBuddy、OpenClaw（WebSocket + 60s 零额度钩子）</div>
             </div>
           </button>
         </div>

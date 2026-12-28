@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import type { Principal, Thread } from '../types';
 import { api } from '../api';
-import { formatWxTime } from '../utils';
+import { DEFAULT_GROUP_RULES, formatWxTime } from '../utils';
 import AvatarBadge from './AvatarBadge.vue';
 import { BellOff, Pin, Plus, Search, Shield, X } from 'lucide-vue-next';
 
@@ -173,7 +173,12 @@ async function runSearch() {
         </div>
 
         <div class="space-y-1">
-          <label class="block text-[11px] text-[var(--wx-muted)]">群公告（自动作为协作规则喂给群内 AI）</label>
+          <div class="flex items-center justify-between gap-2">
+            <label class="block text-[11px] text-[var(--wx-muted)]">群公告 / 协作群规（自动喂给群内 AI）</label>
+            <button type="button" @click="announcement = DEFAULT_GROUP_RULES" class="text-[10.5px] text-[#07C160] hover:underline cursor-pointer shrink-0">
+              填入推荐群规
+            </button>
+          </div>
           <textarea
             v-model="announcement"
             rows="3"
@@ -192,9 +197,16 @@ async function runSearch() {
             class="w-full px-2.5 py-1.5 rounded-md bg-[var(--wx-surface)] border border-[var(--wx-border)] text-xs text-[var(--wx-ink)] focus:outline-none focus:border-[#07C160]"
           >
             <option value="mentions">仅 @ 触发（默认最省 Token）</option>
-            <option value="roundtable">圆桌讨论（群内 AI 依次回应）</option>
+            <option value="roundtable">圆桌讨论（AI 自主依次回应，创造性最强但更耗额度）</option>
             <option value="router">智能主持人路由（自动选最合适的 AI）</option>
           </select>
+          <p class="text-[10.5px] text-[var(--wx-muted)] leading-relaxed">
+            {{ routingMode === 'roundtable'
+              ? '被 @ 者优先回应，未 @ 者依次协作补充；达上限后自动停止并等人类成员接管。'
+              : routingMode === 'router'
+                ? '由主持人 AI 判断每条消息最适合哪 1–2 位成员回复。'
+                : '仅在被 @ 时才触发 AI 回复，最省额度、完全防刷屏。' }}
+          </p>
           <div v-if="routingMode === 'router' && agentMembers.length" class="space-y-1">
             <label class="block text-[11px] text-[var(--wx-muted)]">指定主持人 AI（负责决定谁发言）</label>
             <select

@@ -7,6 +7,7 @@ export interface Env {
   AGENTPEERCHAT_MASTER_KEY?: string;
   AGENTPEERCHAT_ALLOW_LOCAL_BRIDGES?: string;
   LINGQUN_MASTER_KEY?: string;
+  LINGQUN_PREVIOUS_MASTER_KEY?: string;
   LINGQUN_ALLOW_LOCAL_BRIDGES?: string;
 }
 

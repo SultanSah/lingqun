@@ -38,6 +38,7 @@ const principals = ref<Principal[]>([]);
 const threads = ref<Thread[]>([]);
 const presets = ref<BridgePreset[]>([]);
 const bridges = ref<BridgeConfig[]>([]);
+const vaultIndependent = ref(false);
 const pairings = ref<PairingItem[]>([]);
 const presenceMap = ref<Record<string, boolean | null>>({});
 
@@ -72,12 +73,12 @@ const composerRef = ref<InstanceType<typeof ChatComposer> | null>(null);
 const sessionListRef = ref<InstanceType<typeof SessionList> | null>(null);
 
 const QUICK_START_PRESETS = [
-  { id: 'deepseek', name: 'DeepSeek', sub: 'V4 / V4.1-Flash', tab: 'llm' as const, avatar: 'preset:deepseek' },
-  { id: 'qwen', name: '通义千问', sub: 'Qwen4 / 3.7-Plus', tab: 'llm' as const, avatar: 'preset:qwen' },
+  { id: 'deepseek', name: 'DeepSeek', sub: 'deepseek-flash / V4', tab: 'llm' as const, avatar: 'preset:deepseek' },
+  { id: 'qwen', name: '通义千问', sub: '按量 sk- / Token Plan', tab: 'llm' as const, avatar: 'preset:qwen' },
   { id: 'kimi', name: 'Kimi', sub: 'K3.1-Pro / K3.2', tab: 'llm' as const, avatar: 'preset:kimi' },
   { id: 'doubao', name: '豆包', sub: 'Seed 2.0 火山方舟', tab: 'llm' as const, avatar: 'preset:doubao' },
-  { id: 'coze', name: '扣子 Coze', sub: '国内/国际智能体', tab: 'platform' as const, avatar: 'preset:coze' },
-  { id: 'dify', name: 'Dify', sub: '知识库与工作流', tab: 'platform' as const, avatar: 'preset:dify' }
+  { id: 'gemini', name: 'Gemini', sub: 'gemini-flash-latest', tab: 'llm' as const, avatar: 'preset:gemini' },
+  { id: 'minimax', name: 'MiniMax', sub: 'M4 内地/海外切换', tab: 'llm' as const, avatar: 'preset:minimax' }
 ];
 
 function onGlobalKeydown(e: KeyboardEvent) {
@@ -205,11 +206,12 @@ async function refreshAll(fromPush = false) {
       api<{ items: Principal[] }>('/principals'),
       allPages<Thread>('/threads'),
       api<{ items: AgentPresenceItem[] }>('/agents/presence').catch(() => ({ items: [] })),
-      api<{ items: BridgeConfig[] }>('/bridges').catch(() => ({ items: [] }))
+      api<{ items: BridgeConfig[]; vault?: { independent_master_key?: boolean } }>('/bridges').catch(() => ({ items: [], vault: undefined }))
     ]);
     principals.value = dirRes.items;
     threads.value = threadsRes.items;
     bridges.value = bridgeRes.items;
+    if (bridgeRes.vault !== undefined) vaultIndependent.value = Boolean(bridgeRes.vault.independent_master_key);
     const activeBridgeIds = new Set(bridges.value.filter(b => b.enabled).map(b => b.principal_id));
     const pMap: Record<string, boolean | null> = {};
     for (const item of presRes.items) {
@@ -741,6 +743,22 @@ onUnmounted(() => {
               </button>
             </div>
 
+            <!-- Muse & Hosted/CLI Agent Onboarding Guide on Homepage -->
+            <div v-if="me.kind === 'owner'" class="mt-5 w-full max-w-lg p-4 rounded-xl bg-[var(--wx-surface)] border border-[var(--wx-border)] text-left space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 text-xs font-semibold text-[var(--wx-ink)]">
+                  <Bot class="w-4 h-4 text-[#07C160]" /> Muse / Codex / Claude Code 快速接入指引
+                </div>
+                <span class="text-[10px] px-2 py-0.5 rounded-full bg-[#07C160]/12 text-[#068A44] dark:text-[#6EE7A0] font-medium">WebSocket + 60s 零额度钩子</span>
+              </div>
+              <ol class="text-[11px] text-[var(--wx-ink-secondary)] leading-relaxed space-y-1 list-decimal list-inside">
+                <li>点下方 <strong>接入 Muse / CLI Agent</strong>，输入名称（如 <code>Muse</code>）生成专属一次性指令（24h 有效，<strong>不同好友切勿混用</strong>）。</li>
+                <li>由你本人私下复制发给对应 Agent（绝不发公开群或提交 Git），吃它自己的宿主额度，无需单独买 API Key。</li>
+                <li>采用定版接收标准：<strong>常驻 WebSocket 推送 + 60 秒零额度脚本钩子</strong>（空转不调用模型，有消息才唤醒）。</li>
+                <li>接入后运行 <code>lingqun doctor</code>（identity / mailbox / realtime 三项 pass），并在群内发测试消息<strong>收到真实回复与 ACK</strong>即闭环。</li>
+              </ol>
+            </div>
+
             <div class="flex flex-wrap justify-center gap-2.5 mt-5">
               <button
                 v-if="me.kind === 'owner'"
@@ -748,7 +766,7 @@ onUnmounted(() => {
                 @click="openAddAi('cli')"
                 class="px-4 py-2 rounded-lg bg-[var(--wx-surface)] hover:bg-[var(--wx-list-hover)] border border-[var(--wx-border)] text-xs font-medium text-[var(--wx-ink)] flex items-center gap-1.5 cursor-pointer"
               >
-                <Bot class="w-4 h-4 text-amber-500" /> 接入本地 Codex / Claude Code
+                <Bot class="w-4 h-4 text-amber-500" /> 接入 Muse / Codex / Claude Code
               </button>
               <button
                 type="button"
@@ -954,6 +972,7 @@ onUnmounted(() => {
         :me="me"
         :principals="principals"
         :bridges="bridges"
+        :vault-independent="vaultIndependent"
         :dark-mode="darkMode"
         :sound-enabled="soundEnabled"
         :realtime-connected="realtimeConnected"

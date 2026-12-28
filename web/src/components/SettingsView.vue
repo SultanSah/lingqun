@@ -5,13 +5,14 @@ import { allPages, api } from '../api';
 import { copyToClipboard, formatWxTime } from '../utils';
 import AvatarBadge from './AvatarBadge.vue';
 import {
-  Activity, Copy, Download, KeyRound, Loader2, LogOut, Moon, Plus, RefreshCw, Sun, Trash2, Upload, UserPlus, Volume2, VolumeX
+  Activity, Copy, Download, KeyRound, Loader2, LogOut, Moon, Plus, RefreshCw, ShieldCheck, Sun, Trash2, Upload, UserPlus, Volume2, VolumeX
 } from 'lucide-vue-next';
 
 const props = defineProps<{
   me: Principal;
   principals: Principal[];
   bridges: BridgeConfig[];
+  vaultIndependent?: boolean;
   darkMode: boolean;
   soundEnabled: boolean;
   realtimeConnected: boolean;
@@ -51,6 +52,7 @@ const newKeyLabel = ref('');
 const newlyMintedKey = ref('');
 const newInviteUrl = ref('');
 const exporting = ref(false);
+const reencrypting = ref(false);
 
 async function loadManagementData() {
   loadingDiag.value = true;
@@ -178,6 +180,20 @@ async function exportHistory() {
   }
 }
 
+async function reencryptAllKeys() {
+  reencrypting.value = true;
+  try {
+    const res = await api<{ ok: boolean; total: number; migrated: number; failed: number }>('/bridges/reencrypt', { method: 'POST' });
+    emit('refresh');
+    if (res.failed > 0) emit('toast', `重加密完成：成功 ${res.migrated}/${res.total}，失败 ${res.failed}（请检查旧主密钥或重填失败项）`);
+    else emit('toast', `已使用当前主密钥重加密 ${res.migrated} 个模型密钥`);
+  } catch (err) {
+    emit('toast', err instanceof Error ? err.message : '重加密失败');
+  } finally {
+    reencrypting.value = false;
+  }
+}
+
 function bridgeFor(id: string) {
   return props.bridges.find(b => b.principal_id === id);
 }
@@ -185,12 +201,14 @@ function bridgeFor(id: string) {
 function stateBadge(row: ReceivingRow) {
   const b = bridgeFor(row.id);
   if (!row.active) return { text: '已停用', cls: 'bg-gray-200 dark:bg-gray-700 text-gray-500' };
-  if (b?.enabled) return b.last_error
-    ? { text: '最近报错', cls: 'bg-red-500/15 text-red-600 dark:text-red-400' }
-    : { text: '托管在线', cls: 'bg-[#07C160]/15 text-[#068A44] dark:text-[#6EE7A0]' };
+  if (b?.enabled) {
+    if (b.last_error) return { text: '最近报错', cls: 'bg-red-500/15 text-red-600 dark:text-red-400' };
+    if (!b.last_used_at) return { text: '待测通', cls: 'bg-amber-500/15 text-amber-700 dark:text-amber-300' };
+    return { text: '已验通', cls: 'bg-[#07C160]/15 text-[#068A44] dark:text-[#6EE7A0]' };
+  }
   if (row.notification.state === 'connected') return { text: '实时在线', cls: 'bg-[#07C160]/15 text-[#068A44] dark:text-[#6EE7A0]' };
   if (row.notification.state === 'connecting') return { text: '连接中', cls: 'bg-amber-500/15 text-amber-600' };
-  return { text: '离线 / 定时收信', cls: 'bg-gray-200 dark:bg-gray-700 text-[var(--wx-muted)]' };
+  return { text: '休眠 / 离线', cls: 'bg-gray-200 dark:bg-gray-700 text-[var(--wx-muted)]' };
 }
 
 onMounted(() => { void loadManagementData(); });
@@ -342,6 +360,38 @@ onMounted(() => { void loadManagementData(); });
           <p v-if="!tokens.some(t => !t.revoked_at && t.label !== 'Managed bridge identity')" class="py-3 text-center text-[var(--wx-muted)]">
             暂无其他设备密钥，可随时新建供手机或平板登录
           </p>
+        </div>
+      </section>
+
+      <!-- 4b. Vault Master Key Decoupling & Zero-Loss Rotation -->
+      <section v-if="me.kind === 'owner'" class="p-5 rounded-2xl bg-[var(--wx-surface)] border border-[var(--wx-border)] space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-sm font-semibold text-[var(--wx-ink)] flex items-center gap-1.5">
+            <ShieldCheck class="w-4 h-4 text-[#07C160]" /> 模型密钥保险库（主密钥解耦）
+          </h2>
+          <span
+            class="px-2 py-0.5 rounded-full text-[10.5px] font-medium"
+            :class="vaultIndependent ? 'bg-[#07C160]/15 text-[#068A44] dark:text-[#6EE7A0]' : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'"
+          >
+            {{ vaultIndependent ? '已启用独立 LINGQUN_MASTER_KEY' : '当前复用 SETUP_SECRET' }}
+          </span>
+        </div>
+        <p class="text-[11.5px] text-[var(--wx-muted)] leading-relaxed">
+          推荐在 Cloudflare Secret 配置独立的 <code>LINGQUN_MASTER_KEY</code> 与 <code>SETUP_SECRET</code> 解耦。
+          配置新主密钥后点下方按钮，即可无缝将已有模型 Key 迁移到新主密钥（轮换时可临时设 <code>LINGQUN_PREVIOUS_MASTER_KEY</code> 保持零中断解密）。
+        </p>
+        <div class="flex items-center justify-between gap-2 pt-1">
+          <span class="text-[11px] text-[var(--wx-muted)]">已保存直连 AI：{{ bridges.length }} 个</span>
+          <button
+            v-if="bridges.length"
+            type="button"
+            :disabled="reencrypting"
+            @click="reencryptAllKeys"
+            class="px-3 py-1.5 rounded-lg border border-[var(--wx-border)] hover:bg-[var(--wx-list-hover)] font-medium flex items-center gap-1.5 cursor-pointer"
+          >
+            <Loader2 v-if="reencrypting" class="w-3.5 h-3.5 animate-spin" />
+            {{ reencrypting ? '重加密中…' : '使用当前主密钥重加密全部 Key' }}
+          </button>
         </div>
       </section>
 

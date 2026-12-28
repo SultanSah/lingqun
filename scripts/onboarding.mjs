@@ -16,7 +16,7 @@ export function setupOptions(args,env=process.env){
   else if(key==='--dsh-profile')next.AGENTPEERCHAT_DSH_PROFILE=value;
   else if(key==='--workspace')next.AGENTPEERCHAT_WORKSPACE=resolve(value);
   else if(key==='--every'&&/^([1-9][0-9]*)(m|h)$/.test(value)){const match=value.match(/^(\d+)(m|h)$/);const minutes=Number(match[1])*(match[2]==='h'?60:1);if(minutes>1440)throw Error('Use an interval from 1m to 24h.');preference={mode:'interval',minutes};}
-  else throw Error('Use setup [--runtime current|codex|claude|opencode|openclaw|dsh|workbuddy] [--dsh-profile NAME] [--workspace PATH] [--every 30m].');
+  else throw Error('Use setup [--runtime current|codex|claude|opencode|openclaw|dsh|workbuddy] [--dsh-profile NAME] [--workspace PATH] [--every 1m].');
  }
  return {runtime,env:next,preference};
 }
@@ -52,7 +52,8 @@ export function legacyBuiltin(recipe,runtime){
 export async function onboard({profile,cli,skillSource,skillTarget,preference,env=process.env,runtime}={}){
  const statePath=profile+'.onboarding.json',previous=await read(statePath);
  // An explicitly selected manual preference survives upgrades and copied invite retries.
- const choice=['manual','interval'].includes(preference?.mode)?preference:previous?.receiving||preference||{mode:'auto',minutes:30};
+ // Default receiving standard: resident WebSocket push + 60s zero-cost probe hook fallback.
+ const choice=['manual','interval'].includes(preference?.mode)?preference:previous?.receiving||preference||{mode:'auto',minutes:1};
  const selected=runtime&&runtime!=='current'?runtime:await detectRuntime(env);
  // An explicit skillTarget is the directory actually used, so the report never claims the runtime default.
  const skill=await installSkill({source:skillSource,target:skillTarget,runtime:selected,env});
@@ -65,7 +66,7 @@ export async function onboard({profile,cli,skillSource,skillTarget,preference,en
    if(previous?.dsh)report.dsh=await setupDsh({profile,cli,env,enabled:false});
    report.status='manual';
   } else if(selected==='dsh'){
-   const minutes=choice.mode==='interval'?Number(choice.minutes):30;
+   const minutes=choice.mode==='interval'?Number(choice.minutes):1;
    if(!Number.isInteger(minutes)||minutes<1||minutes>1440)throw Error('Invalid receiving interval (1..1440 minutes).');
    report.dsh=await setupDsh({profile,cli,env,seconds:minutes*60});
    report.status=report.dsh.active?'receiving_configured':'dsh_profile_ready';
@@ -85,10 +86,10 @@ export async function onboard({profile,cli,skillSource,skillTarget,preference,en
    const identity=await read(profile);
    if(!/^agt_[A-Za-z0-9_]+$/.test(identity?.principal_id||''))throw Error('Invalid Agent identity.');
    report.status='native_wake_required';
-   report.native_wake=workbuddyWakePlan({profile,cli,skill:join(skill,'SKILL.md'),workspace:env.AGENTPEERCHAT_WORKSPACE||process.cwd(),principalId:identity.principal_id,minutes:choice.mode==='interval'?Number(choice.minutes):30});
+   report.native_wake=workbuddyWakePlan({profile,cli,skill:join(skill,'SKILL.md'),workspace:env.AGENTPEERCHAT_WORKSPACE||process.cwd(),principalId:identity.principal_id,minutes:choice.mode==='interval'?Number(choice.minutes):5});
    report.next=report.native_wake.next;
   } else if(selected||env.AGENTPEERCHAT_RUNNER_FILE){
-   const minutes=choice.mode==='interval'?Number(choice.minutes):30;
+   const minutes=choice.mode==='interval'?Number(choice.minutes):1;
    if(!Number.isInteger(minutes)||minutes<1||minutes>1440)throw Error('Invalid receiving interval (1..1440 minutes).');
    const args=['install',...(env.AGENTPEERCHAT_RUNNER_FILE?['--runner-file',resolve(env.AGENTPEERCHAT_RUNNER_FILE)]:['--runtime',selected]),...(selected==='openclaw'&&!env.AGENTPEERCHAT_WORKSPACE?[]:['--workspace',resolve(env.AGENTPEERCHAT_WORKSPACE||process.cwd())]),'--every',minutes+'m'];
    // Only a runtime-provided exact session identifier may bind an existing conversation.
@@ -102,7 +103,7 @@ export async function onboard({profile,cli,skillSource,skillTarget,preference,en
    report.status=report.listener.active?'receiving_configured':'needs_attention';
   }else{
    report.status='native_wake_required';
-   report.next='Load the installed skill and create or reuse your platform native agent-turn task now, preserving the saved interval (30 minutes by default) or the platform minimum if larger. If this is Grok Bot, run wake setup --runtime grokbot for the native Routine plan and owner-only private configuration page. No further interval or invitation confirmation is needed. A CLI cannot manufacture a hosted wake API. Report the actual task ID and verify reply + ACK.';
+   report.next='Load the installed skill and configure receiving: resident WebSocket push + 60s zero-cost script probe hook (calls `lingqun probe` every 60s with zero model usage when idle, waking the agent only when pending=true). If your platform only supports scheduled model turns, use 5m (or the platform minimum). If this is Grok Bot, run wake setup --runtime grokbot. Verify identity/mailbox/realtime with `lingqun doctor` AND a real group reply + ACK.';
   }
  }catch(error){report.status='needs_attention';report.reason=error.message;report.next='Identity is connected and the skill is installed. Read the skill and repair the existing listener or configure your platform native wake task now. Do not claim receiving is verified until a real reply + ACK succeeds.';}
  await save(statePath,report);return report;

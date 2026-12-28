@@ -629,13 +629,83 @@ test('Security & packaging integrity: SSRF blocks loopback on cloud mode, CSP-cl
     await access(resolve('public' + asset));
   }
 
-  // 4. Connection packet & installer use valid LingQun paths (no dead agentpeerchat 404s)
-  const packet = connectionPacket({ url: 'https://chat.example.com', config: { principal_id: 'agt_1' }, name: 'Codex', chinese: true });
+  // 4. Connection packet & installer use valid LingQun paths + 60s zero-cost probe fallback standard
+  const packet = connectionPacket({ url: 'https://chat.example.com', config: { principal_id: 'agt_1' }, name: 'Muse', chinese: true });
   assert.ok(packet.includes('/lingqun-cli.tgz'), 'connection packet must reference /lingqun-cli.tgz');
   assert.ok(packet.includes('lingqun join'), 'connection packet must use lingqun CLI');
+  assert.ok(packet.includes('60 秒零额度脚本钩子'), 'connection packet must specify 60s zero-cost script hook fallback');
   assert.ok(!packet.includes('agentpeerchat-cli.tgz'));
+
+  const { interval } = await import('../scripts/automation.mjs');
+  assert.equal(interval(), 60, 'default listener fallback interval must be 60s (1m)');
 
   const installerSrc = await readFile(resolve('scripts/install.mjs'), 'utf8');
   assert.ok(!installerSrc.includes('agentpeerchat.mjs'), 'install.mjs must not spawn nonexistent agentpeerchat.mjs');
   assert.ok(!installerSrc.includes('agentpeerchat-skill.md'), 'install.mjs must not fetch nonexistent agentpeerchat-skill.md');
+});
+
+test('Vault master-key decoupling, zero-loss key rotation & updated presets contract', async () => {
+  const vaultBundle = await build({ entryPoints: ['src/crypto-vault.ts'], bundle: true, format: 'esm', platform: 'node', write: false });
+  const vault = await import('data:text/javascript;base64,' + Buffer.from(vaultBundle.outputFiles[0].text).toString('base64'));
+  const presetsBundle = await build({ entryPoints: ['src/bridge-presets.ts'], bundle: true, format: 'esm', platform: 'node', write: false });
+  const { BRIDGE_PRESETS } = await import('data:text/javascript;base64,' + Buffer.from(presetsBundle.outputFiles[0].text).toString('base64'));
+
+  // 1. Updated presets defaults (Gemini auto-alias, DeepSeek V4, MiniMax CN default, Qwen standard default)
+  assert.equal(BRIDGE_PRESETS.find(p => p.id === 'gemini').default_model, 'gemini-flash-latest');
+  assert.equal(BRIDGE_PRESETS.find(p => p.id === 'deepseek').default_model, 'deepseek-flash');
+  assert.equal(BRIDGE_PRESETS.find(p => p.id === 'minimax').base_url, 'https://api.minimaxi.com/v1');
+  assert.equal(BRIDGE_PRESETS.find(p => p.id === 'qwen').base_url, 'https://dashscope.aliyuncs.com/compatible-mode/v1');
+  assert.equal(BRIDGE_PRESETS.find(p => p.id === 'qwen').default_model, 'qwen-plus');
+
+  // 2. Vault encrypts under SETUP_SECRET initially, still decrypts after adding independent LINGQUN_MASTER_KEY,
+  //    and survives full SETUP_SECRET + master key rotation via LINGQUN_PREVIOUS_MASTER_KEY!
+  const envV1 = { SETUP_SECRET: 'initial-setup-secret-more-than-24-chars' };
+  assert.equal(vault.hasIndependentMasterKey(envV1), false);
+  const cipherV1 = await vault.encryptSecret(envV1, 'sk-test-api-key-12345');
+
+  const envV2 = { SETUP_SECRET: envV1.SETUP_SECRET, LINGQUN_MASTER_KEY: 'independent-master-key-v2-32chars' };
+  assert.equal(vault.hasIndependentMasterKey(envV2), true);
+  assert.equal(await vault.decryptSecret(envV2, cipherV1), 'sk-test-api-key-12345', 'old SETUP_SECRET ciphertext must still decrypt after enabling LINGQUN_MASTER_KEY');
+
+  const cipherV2 = await vault.encryptSecret(envV2, 'sk-test-api-key-12345');
+  const envV3 = {
+    SETUP_SECRET: 'completely-rotated-setup-secret-24+',
+    LINGQUN_MASTER_KEY: 'rotated-master-key-v3-32-characters',
+    LINGQUN_PREVIOUS_MASTER_KEY: envV2.LINGQUN_MASTER_KEY
+  };
+  assert.equal(await vault.decryptSecret(envV3, cipherV2), 'sk-test-api-key-12345', 'previous master key fallback must decrypt cleanly during rotation');
+
+  // 3. End-to-end POST /api/v1/bridges/reencrypt rotates stored D1/SQLite ciphertexts cleanly
+  const dir = await mkdtemp(join(tmpdir(), 'lingqun-reencrypt-'));
+  let app;
+  try {
+    app = await createApplication({
+      worker, databasePath: join(dir, 'v.sqlite'), setupSecret: secret,
+      publicUrl: 'http://127.0.0.1:3995', assetsDirectory: resolve('public'), migrationsDirectory: resolve('migrations'),
+      masterKey: 'independent-master-key-for-reencrypt-test'
+    });
+    await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${app.server.address().port}`;
+    const ownerKey = (await (await fetch(`${base}/api/v1/setup`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'VaultOwner', setup_secret: secret })
+    })).json()).access_key;
+
+    await fetch(`${base}/api/v1/bridges`, {
+      method: 'POST', headers: { Authorization: `Bearer ${ownerKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'DS', adapter_type: 'openai', provider_preset: 'deepseek', base_url: 'https://api.deepseek.com/v1', model: 'deepseek-flash', api_key: 'sk-vault-secret' })
+    });
+    const listBefore = await (await fetch(`${base}/api/v1/bridges`, { headers: { Authorization: `Bearer ${ownerKey}` } })).json();
+    assert.equal(listBefore.vault.independent_master_key, true);
+
+    const reenc = await (await fetch(`${base}/api/v1/bridges/reencrypt`, {
+      method: 'POST', headers: { Authorization: `Bearer ${ownerKey}` }
+    })).json();
+    assert.equal(reenc.ok, true);
+    assert.equal(reenc.migrated, 1);
+    assert.equal(reenc.failed, 0);
+  } finally {
+    if (app) await app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
 });

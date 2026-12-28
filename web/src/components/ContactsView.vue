@@ -195,7 +195,12 @@ async function togglePermission(p: Principal, field: 'can_invite_agents' | 'can_
           <div v-if="selectedBridge" class="p-3.5 rounded-xl bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] space-y-2 text-xs">
             <div class="flex justify-between"><span class="text-[var(--wx-muted)]">接入方式</span><span class="font-medium">{{ selectedBridge.provider_preset }} ({{ selectedBridge.adapter_type }})</span></div>
             <div v-if="selectedBridge.model" class="flex justify-between"><span class="text-[var(--wx-muted)]">当前模型</span><span class="font-mono">{{ selectedBridge.model }}</span></div>
-            <div class="flex justify-between"><span class="text-[var(--wx-muted)]">状态</span><span :class="selectedBridge.enabled ? 'text-[#07C160]' : 'text-amber-500'">{{ selectedBridge.enabled ? '自动回复已启用' : '已暂停自动回复' }}</span></div>
+            <div class="flex justify-between">
+              <span class="text-[var(--wx-muted)]">连通状态</span>
+              <span :class="!selectedBridge.enabled ? 'text-gray-500' : selectedBridge.last_error ? 'text-red-500' : selectedBridge.last_used_at ? 'text-[#07C160]' : 'text-amber-600 dark:text-amber-400'">
+                {{ !selectedBridge.enabled ? '已暂停自动回复' : selectedBridge.last_error ? '最近报错（请检查 Key/额度）' : selectedBridge.last_used_at ? '已验通 · 自动回复启用' : '待测通（保存后尚未验证配额）' }}
+              </span>
+            </div>
             <div class="flex justify-between"><span class="text-[var(--wx-muted)]">今日调用</span><span>{{ selectedBridge.today_calls }} / {{ selectedBridge.daily_call_limit }} 次</span></div>
             <div v-if="selectedBridge.last_error" class="p-2 rounded bg-red-500/10 text-red-600 dark:text-red-400 text-[11px] break-all">最近错误：{{ selectedBridge.last_error }}</div>
           </div>

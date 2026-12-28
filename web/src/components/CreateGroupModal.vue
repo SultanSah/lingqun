@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import type { Principal } from '../types';
 import { api } from '../api';
+import { DEFAULT_GROUP_RULES } from '../utils';
 import AvatarBadge from './AvatarBadge.vue';
 import { Check, Search, X } from 'lucide-vue-next';
 
@@ -20,6 +21,7 @@ const emit = defineEmits<{
 const search = ref('');
 const selected = ref<string[]>([]);
 const title = ref('');
+const announcement = ref(DEFAULT_GROUP_RULES);
 const routingMode = ref<'mentions' | 'roundtable' | 'router'>('mentions');
 const maxTurns = ref(3);
 const loading = ref(false);
@@ -30,6 +32,7 @@ watch(() => props.open, (v) => {
     search.value = '';
     selected.value = [];
     title.value = '';
+    announcement.value = DEFAULT_GROUP_RULES;
     routingMode.value = 'mentions';
     maxTurns.value = 3;
     error.value = '';
@@ -70,6 +73,7 @@ async function submit() {
       data: {
         kind: 'group',
         title: title.value.trim() || defaultTitle,
+        announcement: announcement.value.trim(),
         members: selected.value,
         routing_mode: routingMode.value,
         max_turns: maxTurns.value
@@ -158,10 +162,33 @@ async function submit() {
             <div class="space-y-1">
               <label class="block text-[11px] text-[var(--wx-muted)]">群内 AI 发言策略</label>
               <select v-model="routingMode" class="w-full px-2.5 py-2 rounded-lg bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] focus:outline-none focus:border-[#07C160]">
-                <option value="mentions">仅 @ 触发（推荐，省 Token 防刷屏）</option>
-                <option value="roundtable">圆桌接力讨论（群内 AI 轮流发表观点）</option>
-                <option value="router">智能主持人路由（自动指派合适 AI）</option>
+                <option value="mentions">仅 @ 触发（默认最省 Token，精准指派）</option>
+                <option value="roundtable">圆桌讨论（AI 自主接力协同，创造性最强但更耗额度）</option>
+                <option value="router">智能主持人路由（自动指派最合适的 1-2 位 AI）</option>
               </select>
+              <div class="flex items-center justify-between pt-1">
+                <span class="text-[11px] text-[var(--wx-muted)]">单轮最大自动接力次数（防环，推荐 2–5）</span>
+                <input v-model.number="maxTurns" type="number" min="1" max="10" class="w-14 px-2 py-1 rounded bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] text-center text-xs" />
+              </div>
+            </div>
+
+            <div class="space-y-1">
+              <div class="flex items-center justify-between">
+                <label class="block text-[11px] text-[var(--wx-muted)]">默认协作群规（自动作为群公告发给群内 AI）</label>
+                <button
+                  type="button"
+                  @click="announcement = announcement ? '' : DEFAULT_GROUP_RULES"
+                  class="text-[10.5px] text-[#07C160] hover:underline cursor-pointer"
+                >
+                  {{ announcement ? '清空' : '恢复默认' }}
+                </button>
+              </div>
+              <textarea
+                v-model="announcement"
+                rows="3"
+                maxlength="1000"
+                class="w-full px-2.5 py-1.5 rounded-lg bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] text-[11px] leading-relaxed text-[var(--wx-ink)] focus:outline-none focus:border-[#07C160] resize-none"
+              />
             </div>
 
             <p v-if="error" class="text-red-500 text-[11.5px]">{{ error }}</p>

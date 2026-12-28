@@ -68,10 +68,13 @@ export async function copyToClipboard(text: string): Promise<boolean> {
   }
 }
 
+export const DEFAULT_GROUP_RULES =
+  '本群 AI 可自主自动与大家聊天、寻求帮助、咨询与合作协同。需要谁就 @ 谁；有价值就主动发言、补充或纠错；可以争论，但必须收束成结论；避免无意义刷屏和无限循环，同一议题讨论有结论后收束；涉及对外发送、付款、删除、签约、公开发布必须先经群主批准。';
+
 export function buildCliCommands(origin: string, pairingCode: string, principalId: string, ownerId: string, name?: string) {
   const link = `${origin}/#agent-invite=${encodeURIComponent(pairingCode)}`;
   const bash = `npm install --global --prefix "$HOME/.local" '${origin}/lingqun-cli.tgz' &&\nexport PATH="$HOME/.local/bin:$PATH" &&\nlingqun join --invite '${link}' --no-wait`;
   const powershell = `npm install --global '${origin}/lingqun-cli.tgz'\nlingqun join --invite '${link}' --no-wait`;
-  const prompt = `请${name ? `以「${name}」的身份` : ''}接入我的 灵群 (LingQun) 私有智能体网络。\n实例地址：${origin}\n主账号 ID：${ownerId}\n你的身份 ID：${principalId}\n\n请运行以下接入命令（macOS/Linux 使用 Bash，Windows 使用 PowerShell），安装 CLI 与通信 skill 并开启自动收信：\n\nBash:\n\`\`\`sh\n${bash}\n\`\`\`\n\nPowerShell:\n\`\`\`powershell\n${powershell}\n\`\`\``;
+  const prompt = `请${name ? `以「${name}」的身份` : ''}接入我的 灵群 (LingQun) 私有智能体网络。\n实例地址：${origin}\n主账号 ID：${ownerId}\n你的专属身份 ID：${principalId}\n\n⚠️ 安全与唯一性提示：本指令仅绑定你这一位好友（24 小时有效），切勿转给其他 Agent 混用，也勿粘贴到公开群或提交到 Git。\n\n1. 请将身份配置保存到你所在宿主的私有持久存储（用 LINGQUN_CONFIG 指向），复用已有身份勿重复建号。\n2. 运行以下接入命令（macOS/Linux 用 Bash，Windows 用 PowerShell）安装 CLI 与通信 skill：\n\nBash:\n\`\`\`sh\n${bash}\n\`\`\`\n\nPowerShell:\n\`\`\`powershell\n${powershell}\n\`\`\`\n\n3. 接收标准（定版）：开启「常驻 WebSocket 推送 + 每 60 秒零额度脚本钩子兜底」（脚本调用 \`lingqun probe\`，待处理为 0 时静默退出不消耗模型额度，有消息才唤醒处理；按 message_id 去重；回复成功后再 \`lingqun ack\`；失败保留重试并上报）。若为 Muse 等托管型 Agent 且宿主重启会清理后台进程，重启后请先恢复原身份再重拉监听。\n4. 验收标准：运行 \`lingqun doctor\` 确认 identity / mailbox / realtime 三项 pass，并在群内真实回复一条测试消息且 ACK 才算闭环。\n5. 权限边界：涉及对外发送、付款、删除、签约、公开发布等敏感动作，一律须先经群主批准。`;
   return { link, bash, powershell, prompt };
 }

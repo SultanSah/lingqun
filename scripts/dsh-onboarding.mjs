@@ -8,7 +8,7 @@ const bundle='@lingqun/dsh-plugin';
 const read=async p=>{try{return JSON.parse(await readFile(p,'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}};
 async function write(p,text){await mkdir(dirname(p),{recursive:true,mode:0o700});const tmp=p+'.'+randomUUID()+'.tmp';try{await writeFile(tmp,text,{mode:0o600});await rename(tmp,p);}finally{await rm(tmp,{force:true});}}
 export function dshManifest(){return {name:bundle,version:'0.1.4',type:'module',main:'index.mjs',files:['index.mjs','cordis.patch.yml','LICENSE'],license:'MIT',dsh:{bundle:{patch:'./cordis.patch.yml'}},peerDependencies:{'@deepseek-ai/cordis':'^4.0.4','@deepseek-ai/dsh-agent':'^0.2.0-rc.2','@deepseek-ai/dsh-llm':'^0.2.0-rc.2','@deepseek-ai/dsh-session-query':'^0.2.0-rc.2'},engines:{node:'>=22.15.0'}};}
-export function dshPatch(text,{profile,cli,seconds=1800,enabled=true}){
+export function dshPatch(text,{profile,cli,seconds=60,enabled=true}){
  const begin='# AgentPeerChat managed channel: begin',end='# AgentPeerChat managed channel: end';
  const first=text.indexOf(begin),last=text.indexOf(end);
  if((first<0)!==(last<0)||first>=0&&last<first)throw Error('Inspect the incomplete AgentPeerChat DSH patch before retrying.');
@@ -42,7 +42,7 @@ export async function dshStatus(profile){
  const recent=Date.now()-Date.parse(state.last_heartbeat_at||state.connected_at||'')<120000;
  return {runtime:'dsh',active:Boolean(active),direct,scheduled_dispatch:Boolean(active&&state.scheduled_dispatch),connected:Boolean(active&&state.connected&&recent),session_id:session,processed:state.processed||0,last_processed_at:state.last_processed_at||null,last_error:state.last_error||null,verified:Boolean(active&&state.processed>0&&Number.isFinite(Date.parse(state.last_processed_at||''))&&!state.last_error)};
 }
-export async function setupDsh({profile,cli,env=process.env,seconds=1800,enabled=true,execute=run}={}){
+export async function setupDsh({profile,cli,env=process.env,seconds=60,enabled=true,execute=run}={}){
  const name=env.AGENTPEERCHAT_DSH_PROFILE||env.DSH_PROFILE;
  if(!name||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(name))throw Error('Select the actual DSH profile with --dsh-profile NAME, or run setup inside DSH so DSH_PROFILE is supplied.');
  const home=resolve(env.DSH_HOME||join(env.HOME||homedir(),'.dsh')),directory=join(home,'profiles',name);

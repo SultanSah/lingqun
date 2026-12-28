@@ -70,6 +70,8 @@ export async function createApplication({ worker, databasePath, setupSecret, pub
     SETUP_SECRET: setupSecret,
     NOTIFICATIONS: hub.binding,
     AGENTPEERCHAT_MASTER_KEY: masterKey || process.env.LINGQUN_MASTER_KEY || process.env.AGENTPEERCHAT_MASTER_KEY || setupSecret,
+    LINGQUN_MASTER_KEY: masterKey || process.env.LINGQUN_MASTER_KEY || '',
+    LINGQUN_PREVIOUS_MASTER_KEY: process.env.LINGQUN_PREVIOUS_MASTER_KEY || '',
     AGENTPEERCHAT_ALLOW_LOCAL_BRIDGES: allowLocalBridges ? '1' : (process.env.LINGQUN_ALLOW_LOCAL_BRIDGES ?? process.env.AGENTPEERCHAT_ALLOW_LOCAL_BRIDGES ?? '1'),
     ASSETS: {
       async fetch(request) {

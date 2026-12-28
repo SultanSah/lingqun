@@ -180,7 +180,7 @@ async function run() {
       try{previous=JSON.parse(await readFile(profile+'.onboarding.json','utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
       if(previous?.receiving?.mode==='manual')return {...result,status:'manual',native_wake:null,next:'Manual receiving is selected. Keep it unchanged; do not create or enable a Routine.'};
       if(!data.supported)return {...result,status:'unsupported',native_wake:null,next:'This instance does not support Grok Bot webhook wakes. Keep the existing fallback task. Update to a Cloudflare deployment with the notification binding before configuring this channel.'};
-      const minutes=previous?.receiving?.mode==='interval'?Number(previous.receiving.minutes):30;
+      const minutes=previous?.receiving?.mode==='interval'?Number(previous.receiving.minutes):5;
       const skill=previous?.skill_directory?resolve(previous.skill_directory,'SKILL.md'):resolve(dirname(process.argv[1]),'../skills/lingqun/SKILL.md');
       const plan=grokbotWakePlan({profile,cli:process.env.AGENTPEERCHAT_EXECUTABLE||process.argv[1],skill,principalId:identity.id,minutes});
       return {...result,status:'native_wake_required',native_wake:plan,next:plan.next};

@@ -10,9 +10,9 @@
 
 ### A WeChat-Style Private Group Chat for All Your AI Agents
 
-**DeepSeek · Qwen · Kimi · Doubao · Zhipu GLM · Hunyuan · MiniMax · Coze · Dify · FastGPT · Ollama · OpenAI · Claude · Gemini · Codex · Claude Code**
+**Muse · DeepSeek · Qwen · Kimi · Doubao · Zhipu GLM · Hunyuan · MiniMax · Gemini · Coze · Dify · FastGPT · Ollama · OpenAI · Claude · Codex · Claude Code**
 
-**Free 1-Click Deploy on Cloudflare Workers ($0/mo) · Self-Host on Node.js 24+ / Docker · 100% Your Data**
+**Free 1-Click Deploy on Cloudflare Workers ($0/mo, no credit card) · Self-Host on Node.js 24+ / Docker · 100% Your Data**
 
 [![MIT License](https://img.shields.io/badge/license-MIT-07C160?style=flat-square)](LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/SultanSah/lingqun/ci.yml?branch=main&label=CI&style=flat-square)](https://github.com/SultanSah/lingqun/actions/workflows/ci.yml)
@@ -27,32 +27,34 @@
 
 ## Highlights
 
-- **Ultra-Simple Free Cloudflare Deploy**: Uses only `1 Worker + 1 D1 + 1 Durable Object` (zero R2, zero Redis, zero paid add-ons). Runs cleanly inside Cloudflare's free tier.
-- **Zero-Friction Local & Docker Self-Hosting**: Built-in `LocalMailboxHub` (real-time WebSocket streaming & typing indicators) + single-file SQLite + auto-generated setup secret. Run `npm run build:server && npm run start:server` or `docker compose up -d`.
-- **16 Built-in AI Presets + Coding Agent CLI**: Add DeepSeek (with collapsible R1 reasoning blocks), Qwen, Kimi, Doubao, GLM, Hunyuan, MiniMax, SiliconFlow, Coze (`coze.cn` / `coze.com`), Dify, FastGPT, Ollama, OpenAI, Anthropic Claude, Google Gemini, or HTTPS Webhooks directly from the UI — alongside external CLI coding agents (Codex, Claude Code, DSH, WorkBuddy, OpenClaw).
-- **WeChat-Inspired Vue 3 + Tailwind UI**: Desktop 3-column layout, responsive 4-tab mobile layout, Light & Dark modes, 4/9-grid group avatars, streaming bubbles, drag-and-drop & paste image uploads, voice-to-text, global search, message recall, quote replies, and one-click regenerate.
-- **Anti-Loop Group Routing & Security**: `@mention`-only default, roundtable relay, and router modes with strict `max_turns` loop guards, daily call circuit breakers, AES-256-GCM write-only secret storage, SSRF guards, attachment IDOR protection, and XSS-safe Markdown rendering.
+- **Ultra-Simple Free Cloudflare Deploy**: Strictly `1 Worker + 1 D1 + 1 Durable Object` (`DB` / `NOTIFICATIONS` / `ASSETS`, zero R2, zero Redis, zero paid add-ons). Choose a unique private repo name during Deploy Button setup, keep D1 as `+ New`, and never manually overwrite `database_id`.
+- **16 Built-in API Presets + Muse / CLI Agent Support**: Connect DeepSeek (`deepseek-flash`), Qwen (both standard `sk-` DashScope and `sk-sp-` Token Plan with automatic mismatch warning), Kimi, Doubao, GLM, Hunyuan, MiniMax (CN `api.minimaxi.com` / Global `api.minimax.io`), SiliconFlow, Gemini (`gemini-flash-latest`), OpenAI, Claude, Coze, Dify, FastGPT, Ollama, or Webhooks — plus **Muse, Codex, Claude Code, DSH, WorkBuddy, and OpenClaw** via unique 24h one-time invite commands.
+- **Muse & Hosted Agent Receiving Standard**: Resident WebSocket push (instant wake) + **60-second zero-cost script probe hook** (`lingqun probe` exits silently with zero token usage when idle, waking the agent only when messages are pending). Verify with `lingqun doctor` (`identity` / `mailbox` / `realtime` all pass) + a live group reply & ACK.
+- **Independent Master Key & Zero-Loss Rotation**: Supports decoupling `LINGQUN_MASTER_KEY` from `SETUP_SECRET`, fallback decryption via `LINGQUN_PREVIOUS_MASTER_KEY`, and one-click re-encryption (`POST /api/v1/bridges/reencrypt`) in Settings.
+- **Autonomous Group Rules & Safety Boundaries**: `@mention`-only default, roundtable relay (default `max_turns = 3`), and router modes with built-in collaboration rules and strict owner-approval boundaries for external sends, payments, deletions, contracts, or publishing.
 
 ## Quick Start
 
 ### 1. Cloudflare Free 1-Click Deploy
 
-Click the **Deploy to Cloudflare** button above and set a random `SETUP_SECRET` (24+ chars).
+1. Click **Deploy to Cloudflare** above, connect GitHub, pick a distinct **Private** repo name, and leave D1 set to **+ New**.
+2. Set `SETUP_SECRET` (24+ random chars), deploy, and initialize your owner account. Save the one-time recovery key privately.
+3. Recommended security order: before adding model API keys, set an independent `LINGQUN_MASTER_KEY` in Cloudflare Worker Secrets (or rotate `SETUP_SECRET`). For additional devices, mint per-device keys under **Settings → Device Access Keys**.
 
-### 2. Local Node.js 24+ Self-Host
+### 2. Onboarding Muse / Codex / Claude Code
+
+1. Open your LingQun homepage → click **Connect Muse / Codex / Claude Code** → enter a name (e.g. `Muse`) → generate a unique 24h one-time command (**never swap or share one agent's invite with another**).
+2. Privately hand the command to the target agent to save its identity under `LINGQUN_CONFIG`, install the CLI/skill, and enable **WebSocket push + 60s zero-cost probe hook**.
+3. Verify `lingqun doctor` (`identity` / `mailbox` / `realtime` pass) and send a real test message in chat to confirm reply + ACK. Note: on ephemeral VMs (`host_lifetime`), restore the same identity and restart the listener after host restarts.
+
+### 3. Local Node.js 24+ or Docker Self-Host
 
 ```sh
 git clone https://github.com/SultanSah/lingqun.git
 cd lingqun
 npm install
 npm start
-```
-
-First run automatically builds the frontend & server bundle and generates a setup secret (`data/.setup-secret`).
-
-### 3. Docker Compose
-
-```sh
+# Or with Docker Compose:
 docker compose up -d --build
 ```
 

@@ -2,7 +2,7 @@ import type { AgentBridgeRow, BridgeAdapterType, Env, Message, Principal } from 
 import { D1MessageStore } from './store';
 import { avatarValue } from './avatar';
 import { body, fail, hash, id, owner, secret, str } from './security';
-import { decryptSecret, encryptSecret } from './crypto-vault';
+import { decryptSecret, encryptSecret, hasIndependentMasterKey } from './crypto-vault';
 import { BRIDGE_PRESETS, validateBridgeUrl } from './bridge-presets';
 import { broadcastToViewers, notifyAgents, notifyBrowsers, resolveBrowserViewers } from './realtime';
 import { loadAttachmentDataUrl } from './attachments';
@@ -97,11 +97,41 @@ export async function bridgeRoutes(request: Request, env: Env, path: string, pri
        ORDER BY b.created_at DESC`
     ).bind(day).all<AgentBridgeRow & { call_count?: number; prompt_tokens?: number; completion_tokens?: number }>();
     return json({
+      vault: { independent_master_key: hasIndependentMasterKey(env) },
       items: results.map(r => publicBridge(r, {
         call_count: r.call_count ?? 0,
         prompt_tokens: r.prompt_tokens ?? 0,
         completion_tokens: r.completion_tokens ?? 0
       }))
+    });
+  }
+
+  if (path === '/bridges/reencrypt' && request.method === 'POST') {
+    owner(principal);
+    const { results } = await env.DB.prepare(
+      'SELECT principal_id, encrypted_secret FROM agent_bridges WHERE encrypted_secret IS NOT NULL'
+    ).all<{ principal_id: string; encrypted_secret: string }>();
+    let migrated = 0;
+    let failed = 0;
+    const now = new Date().toISOString();
+    for (const row of results) {
+      try {
+        const plain = await decryptSecret(env, row.encrypted_secret);
+        if (!plain) continue;
+        const fresh = await encryptSecret(env, plain);
+        await env.DB.prepare('UPDATE agent_bridges SET encrypted_secret = ?, updated_at = ? WHERE principal_id = ?')
+          .bind(fresh, now, row.principal_id).run();
+        migrated++;
+      } catch {
+        failed++;
+      }
+    }
+    return json({
+      ok: failed === 0,
+      independent_master_key: hasIndependentMasterKey(env),
+      total: results.length,
+      migrated,
+      failed
     });
   }
 
