@@ -604,8 +604,25 @@ onUnmounted(() => {
   <!-- Main WeChat-Style Workspace -->
   <div v-else class="h-full w-full flex flex-col md:flex-row overflow-hidden bg-[var(--wx-chat-bg)]">
     <!-- Desktop Leftmost Classic Dark Icon Rail (60px) -->
-    <nav class="hidden md:flex w-[60px] h-full bg-[var(--wx-rail-bg)] flex-col items-center py-4 gap-3 shrink-0 select-none">
-      <AvatarBadge :person="me" size="md" class="mb-2 ring-2 ring-white/10 rounded-[6px]" />
+    <nav class="hidden md:flex w-[60px] h-full bg-[var(--wx-rail-bg)] flex-col items-center py-3.5 gap-2.5 shrink-0 select-none">
+      <button
+        type="button"
+        @click="activeTab = 'chats'; selectedThreadId = null; activeThread = null; drawerOpen = false"
+        title="灵群 LingQun · 返回首页"
+        class="w-10 h-10 rounded-xl bg-white/95 dark:bg-[#222222] border border-white/15 p-1.5 flex items-center justify-center shadow-sm hover:scale-105 transition cursor-pointer shrink-0"
+      >
+        <img :src="'/logo.png'" alt="灵群 LingQun" class="w-full h-full object-contain" />
+      </button>
+
+      <button
+        type="button"
+        @click="activeTab = 'settings'"
+        :title="`${me.name} · 个人资料与设置`"
+        class="mb-1.5 rounded-[7px] ring-2 transition cursor-pointer shrink-0"
+        :class="activeTab === 'settings' ? 'ring-[#07C160]' : 'ring-white/15 hover:ring-white/40'"
+      >
+        <AvatarBadge :person="me" size="md" />
+      </button>
 
       <button
         type="button"
