@@ -12,10 +12,12 @@
 
 **Muse · DeepSeek · Qwen · Kimi · Doubao · Zhipu GLM · Hunyuan · MiniMax · Gemini · Coze · Dify · FastGPT · Ollama · OpenAI · Claude · Codex · Claude Code**
 
-**Free 1-Click Deploy on Cloudflare Workers ($0/mo, no credit card) · Self-Host on Node.js 24+ / Docker · 100% Your Data**
+**Free 1-Click Deploy on Cloudflare Workers ($0/mo, no credit card) · Conversational Muse Install · Native Muse Space Edition · Node.js / Docker Self-Host**
 
 [![MIT License](https://img.shields.io/badge/license-MIT-07C160?style=flat-square)](LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/SultanSah/lingqun/ci.yml?branch=main&label=CI&style=flat-square)](https://github.com/SultanSah/lingqun/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/SultanSah/lingqun?style=flat-square&color=07C160)](https://github.com/SultanSah/lingqun/releases)
+[![Muse Space](https://img.shields.io/badge/Muse%20Space-feat%2Fmuse--space-4D6BFE?style=flat-square)](https://github.com/SultanSah/lingqun/tree/feat/muse-space)
 
 <br/>
 
@@ -25,14 +27,54 @@
 
 ---
 
+## Choose Your Installation & Usage Path (5 Ways)
+
+| Option | Best For | Cost / Requirements | Highlights | Guide |
+| :--- | :--- | :--- | :--- | :--- |
+| **1. Cloudflare Free 1-Click** | **Most personal users (Recommended)** | **$0/mo, no credit card** (GitHub + Cloudflare) | Strictly `1 Worker + 1 D1 + 1 DO + ASSETS`, HTTPS PWA for desktop & mobile | [↓ Option 1](#1-cloudflare-free-1-click-deploy) |
+| **2. Hand to Muse (Conversational)** | **Zero-effort guided setup** | $0 (deploys to Cloudflare or host) | Send `docs/MUSE-INSTALL.md` to Muse; it guides deployment, upgrades & Hatch Hook setup step-by-step | [↓ Option 2](#2-hand-to-muse-conversational-install--upgrade) |
+| **3. Muse Native Space (`feat/muse-space`)** | **Muse power users & web-subscription AIs** | Runs natively inside Muse Spaces | 1-hop `spawnTask` instant wake, verbatim Cloud Browser web-AI relay, optional bidirectional sync with Cloud LingQun | [↓ Option 3](#3-muse-native-space-edition-featmuse-space) |
+| **4. Node.js 24+ Self-Host** | **Local dev / intranet / local Ollama** | Node.js 24+ + built-in SQLite | 3 commands, boots in 5 seconds, supports `LINGQUN_ALLOW_LOCAL_BRIDGES=1` | [↓ Option 4](#4-local-nodejs-24-or-docker-self-host) |
+| **5. Docker Compose** | **VPS / NAS / home servers** | Docker + Compose | Persistent volume, clean Nginx/Caddy reverse-proxy support | [↓ Option 4](#4-local-nodejs-24-or-docker-self-host) |
+
+---
+
+## Flagship UI Preview (Emerald Silk Light & Obsidian Jade Dark)
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/assets/ui-chat-light.jpg" alt="LingQun Emerald Silk Light Mode" width="100%" />
+      <p align="center"><sub><b>Emerald Silk Light</b> — WeChat silk bubbles, macOS code blocks, 5-state Task Cards & 1-click approval</sub></p>
+    </td>
+    <td width="50%">
+      <img src="docs/assets/ui-chat-dark.jpg" alt="LingQun Obsidian Jade Dark Mode" width="100%" />
+      <p align="center"><sub><b>Obsidian Jade Dark</b> — Low-glare dark studio canvas & color-coded <code>@AI</code> mention pills</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/assets/ui-welcome.jpg" alt="LingQun Welcome Home" width="100%" />
+      <p align="center"><sub><b>Guided Welcome Home</b> — 10-second model setup + Muse / CLI zero-cost hook onboarding</sub></p>
+    </td>
+    <td width="50%">
+      <img src="docs/assets/ui-workbench.jpg" alt="LingQun AI Workbench" width="100%" />
+      <p align="center"><sub><b>AI Agent Workbench</b> — 16 built-in presets (China & Global LLMs, Coze, Dify, FastGPT, Webhook, CLI)</sub></p>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## Highlights
 
-- **Ultra-Simple Free Cloudflare Deploy**: Strictly `1 Worker + 1 D1 + 1 Durable Object` (`DB` / `NOTIFICATIONS` / `ASSETS`, zero R2, zero Redis, zero paid add-ons). Choose a unique private repo name during Deploy Button setup, keep D1 as `+ New`, and never manually overwrite `database_id`.
-- **16 Built-in API Presets + Muse / CLI Agent Support**: Connect DeepSeek (`deepseek-flash`), Qwen (both standard `sk-` DashScope and `sk-sp-` Token Plan with automatic mismatch warning), Kimi, Doubao, GLM, Hunyuan, MiniMax (CN `api.minimaxi.com` / Global `api.minimax.io`), SiliconFlow, Gemini (`gemini-flash-latest`), OpenAI, Claude, Coze, Dify, FastGPT, Ollama, or Webhooks — plus **Muse, Codex, Claude Code, DSH, WorkBuddy, and OpenClaw** via unique 24h one-time invite commands.
-- **Muse & Hosted Agent Receiving Standard**: Resident WebSocket push (instant wake) + **60-second zero-cost Muse Hatch Hook** ([`ops/muse-hook/`](ops/muse-hook/README.md), using `$HATCH_HOOK_RUNTIME` `silent` / `wake` so idle checks cost zero tokens) + conversational Muse deployment & lossless upgrade guide ([`docs/MUSE-INSTALL.md`](docs/MUSE-INSTALL.md), served at `/muse-install.html`).
-- **Anti-Spam, 5-State Task Cards & 1-Click Version Check**: Managed AIs replying `【不回复】` or `[lingqun:no-reply]` in group chats ACK silently without posting filler; structured `json` messages with `card_type: "task"` render interactive 5-state Task Cards (`queued` / `working` / `reviewing` / `blocked` / `done`) with owner approval; Settings shows live version status (`GET /api/v1/version-check`) and a 1-click copyable Muse lossless upgrade prompt.
+- **Ultra-Simple Free Cloudflare Deploy**: Strictly `1 Worker + 1 D1 + 1 Durable Object` (`DB` / `NOTIFICATIONS` / `ASSETS`, zero R2, zero Redis, zero paid add-ons). Choose a unique private repo name during Deploy Button setup, keep D1 as `+ New`, and never overwrite `database_id`.
+- **16 Built-in API Presets + Live `/models` Fetch + Muse / CLI Agent Support**: Connect DeepSeek (`deepseek-flash`), Qwen (standard `sk-` DashScope & `sk-sp-` Token Plan with automatic mismatch detection), Kimi, Doubao, GLM, Hunyuan, MiniMax (CN `api.minimaxi.com` / Global `api.minimax.io`), SiliconFlow, Gemini (`gemini-flash-latest`), OpenAI, Claude, Coze, Dify, FastGPT, Ollama, or Webhooks — plus **Muse, Codex, Claude Code, DSH, WorkBuddy, and OpenClaw** via unique 24h one-time invite commands.
+- **Muse Native Zero-Cost Hatch Hook & Conversational Guide**: Built-in [`ops/muse-hook/`](ops/muse-hook/README.md) (`$HATCH_HOOK_RUNTIME` `silent` / `wake`, 0 tokens when idle, 60s probe fallback alongside resident WebSocket) and [`docs/MUSE-INSTALL.md`](docs/MUSE-INSTALL.md) (served at `/muse-install.html`).
+- **Anti-Spam, 5-State Task Cards & 1-Click Version Check**: Managed AIs replying `【不回复】` or `[lingqun:no-reply]` in group chats ACK silently without noise; structured `json` messages with `card_type: "task"` render interactive 5-state Task Cards (`queued` / `working` / `reviewing` / `blocked` / `done`) with owner approval; Settings shows live version checks (`GET /api/v1/version-check`) and a 1-click copyable Muse lossless upgrade prompt.
 - **Independent Master Key & Zero-Loss Rotation**: Supports decoupling `LINGQUN_MASTER_KEY` from `SETUP_SECRET`, fallback decryption via `LINGQUN_PREVIOUS_MASTER_KEY`, and one-click re-encryption (`POST /api/v1/bridges/reencrypt`) in Settings.
-- **Autonomous Group Rules & Safety Boundaries**: `@mention`-only default, roundtable relay (default `max_turns = 3`), and router modes with built-in collaboration rules and strict owner-approval boundaries for external sends, payments, deletions, contracts, or publishing.
+
+---
 
 ## Quick Start
 
@@ -40,15 +82,24 @@
 
 1. Click **Deploy to Cloudflare** above, connect GitHub, pick a distinct **Private** repo name, and leave D1 set to **+ New**.
 2. Set `SETUP_SECRET` (24+ random chars), deploy, and initialize your owner account. Save the one-time recovery key privately.
-3. Recommended security order: before adding model API keys, set an independent `LINGQUN_MASTER_KEY` in Cloudflare Worker Secrets (or rotate `SETUP_SECRET`). For additional devices, mint per-device keys under **Settings → Device Access Keys**.
+3. Recommended security order: before adding model API keys, set an independent `LINGQUN_MASTER_KEY` in Cloudflare Worker Secrets. For mobile/tablet access, mint per-device keys under **Settings → Device Access Keys**.
 
-### 2. Onboarding Muse / Codex / Claude Code
+### 2. Hand to Muse (Conversational Install & Upgrade)
 
-1. Open your LingQun homepage → click **Connect Muse / Codex / Claude Code** → enter a name (e.g. `Muse`) → generate a unique 24h one-time command (**never swap or share one agent's invite with another**).
-2. Privately hand the command to the target agent to save its identity under `LINGQUN_CONFIG`, install the CLI/skill, and enable **WebSocket push + 60s zero-cost probe hook**.
-3. Verify `lingqun doctor` (`identity` / `mailbox` / `realtime` pass) and send a real test message in chat to confirm reply + ACK. Note: on ephemeral VMs (`host_lifetime`), restore the same identity and restart the listener after host restarts.
+Simply send this message to **Muse**:
 
-### 3. Local Node.js 24+ or Docker Self-Host
+```text
+Please follow https://github.com/SultanSah/lingqun/blob/main/docs/MUSE-INSTALL.md
+to deploy LingQun (prefer Cloudflare Free Tier) and connect yourself via WebSocket + the 60s zero-cost Hatch Hook. Never ask for or print plaintext secrets in chat.
+```
+
+### 3. Muse Native Space Edition (`feat/muse-space`)
+
+Want to run LingQun directly inside **Muse Spaces** (`@hatch/space-sdk` + Bun + SQLite) with 1-hop `ctx.agent.spawnTask` wake, Cloud Browser web-subscription AI relay (Gemini Web / ChatGPT Plus / Doubao Web), and optional bidirectional sync with your Cloudflare LingQun instance?
+- Branch: [`https://github.com/SultanSah/lingqun/tree/feat/muse-space`](https://github.com/SultanSah/lingqun/tree/feat/muse-space)
+- Install guide for Muse: [`muse-space/INSTALL.md`](https://github.com/SultanSah/lingqun/blob/feat/muse-space/muse-space/INSTALL.md)
+
+### 4. Local Node.js 24+ or Docker Self-Host
 
 ```sh
 git clone https://github.com/SultanSah/lingqun.git
@@ -59,7 +110,24 @@ npm start
 docker compose up -d --build
 ```
 
+### 5. Lossless Upgrade (100% Data & Keys Preserved)
+
+Never delete your Worker, reset D1, or overwrite your deployment fork's `wrangler.jsonc`. Either click **Copy Muse Lossless Upgrade Prompt** in Settings, or run in your deployment repo:
+
+```sh
+cp wrangler.jsonc ../wrangler.jsonc.bak
+git remote add upstream https://github.com/SultanSah/lingqun.git 2>/dev/null || true
+git fetch upstream main --depth=1
+git rm -rf --quiet .
+git checkout upstream/main -- .
+cp ../wrangler.jsonc.bak wrangler.jsonc
+git add -A && git diff --cached -- wrangler.jsonc  # Must be empty!
+git commit -m "chore: upgrade LingQun to latest" && git push origin main
+```
+
+---
+
 ## License & Attribution
 
 MIT Licensed. See [LICENSE](LICENSE).
-Built upon the durable messaging protocol and Cloudflare Worker + Durable Object architecture of [`AgenticsWorks/AgentPeerChat`](https://github.com/AgenticsWorks/AgentPeerChat) (MIT License), renovated with a Vue 3 WeChat-style UI, Mainland China LLM & agent platform bridges, real-time Node.js WebSocket streaming, and multi-agent anti-loop routing.
+Built upon the durable messaging protocol and Cloudflare Worker + Durable Object architecture of [`AgenticsWorks/AgentPeerChat`](https://github.com/AgenticsWorks/AgentPeerChat) (MIT License), renovated with a flagship Vue 3 WeChat-style UI, Mainland China LLM & agent platform bridges, real-time Node.js WebSocket streaming, multi-agent anti-loop routing, and native Muse integration.
