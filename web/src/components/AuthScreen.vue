@@ -21,7 +21,7 @@ const loading = ref(false);
 const error = ref('');
 const createdKey = ref('');
 const copiedKey = ref(false);
-const copiedAgentCmd = ref(false);
+const copiedAgentCmd = ref<'' | 'bash' | 'ps'>('');
 const copiedLoginReq = ref(false);
 
 const title = computed(() => ({
@@ -94,10 +94,10 @@ async function copyAgentLoginRequest() {
   }
 }
 
-async function copyInviteCmd(text: string) {
+async function copyInviteCmd(kind: 'bash' | 'ps', text: string) {
   if (await copyToClipboard(text)) {
-    copiedAgentCmd.value = true;
-    setTimeout(() => { copiedAgentCmd.value = false; }, 2500);
+    copiedAgentCmd.value = kind;
+    setTimeout(() => { copiedAgentCmd.value = ''; }, 2500);
   }
 }
 </script>
@@ -178,10 +178,10 @@ async function copyInviteCmd(text: string) {
             <pre class="p-3 rounded-lg bg-[#1E2028] text-[#E6EAF2] text-[11px] overflow-x-auto leading-relaxed">{{ agentInviteInfo.command }}</pre>
             <button
               type="button"
-              @click="copyInviteCmd(agentInviteInfo.command)"
+              @click="copyInviteCmd('bash', agentInviteInfo.command)"
               class="w-full py-2 rounded-lg bg-[#07C160] hover:bg-[#06AD56] text-white text-xs font-medium cursor-pointer"
             >
-              {{ copiedAgentCmd ? '已复制命令！' : '复制 Bash 接入命令' }}
+              {{ copiedAgentCmd === 'bash' ? '已复制 Bash 命令！' : '复制 Bash 接入命令' }}
             </button>
           </div>
           <div class="space-y-2 pt-1">
@@ -191,10 +191,10 @@ async function copyInviteCmd(text: string) {
             <pre class="p-3 rounded-lg bg-[#1E2028] text-[#E6EAF2] text-[11px] overflow-x-auto leading-relaxed">{{ agentInviteInfo.psCommand }}</pre>
             <button
               type="button"
-              @click="copyInviteCmd(agentInviteInfo.psCommand)"
+              @click="copyInviteCmd('ps', agentInviteInfo.psCommand)"
               class="w-full py-2 rounded-lg border border-[var(--wx-border)] hover:bg-[var(--wx-list-hover)] text-xs font-medium cursor-pointer"
             >
-              复制 PowerShell 命令
+              {{ copiedAgentCmd === 'ps' ? '已复制 PowerShell 命令！' : '复制 PowerShell 命令' }}
             </button>
           </div>
         </template>

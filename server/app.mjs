@@ -47,7 +47,7 @@ function isPrivateLanHost(hostname) {
 export async function createApplication({ worker, databasePath, setupSecret, publicUrl, assetsDirectory, migrationsDirectory, masterKey, allowLocalBridges, allowLanHttp }) {
   const origin = new URL(publicUrl);
   if (origin.pathname !== '/' || origin.username || origin.password || origin.search || origin.hash || !['http:', 'https:'].includes(origin.protocol)) {
-    throw new Error('AGENTPEERCHAT_PUBLIC_URL must be an HTTP(S) origin without a path or credentials.');
+    throw new Error('LINGQUN_PUBLIC_URL must be an HTTP(S) origin without a path or credentials.');
   }
   const lanOk = allowLanHttp || process.env.LINGQUN_ALLOW_LAN_HTTP === '1' || process.env.AGENTPEERCHAT_ALLOW_LAN_HTTP === '1';
   if (origin.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname) && !(lanOk && isPrivateLanHost(origin.hostname))) {

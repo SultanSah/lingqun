@@ -264,7 +264,12 @@ export async function bridgeRoutes(request: Request, env: Env, path: string, pri
     const preset = typeof b.provider_preset === 'string' ? b.provider_preset.trim() : 'custom';
     const baseUrl = validateBridgeUrl(str(b.base_url, 'base_url', 2048), env, preset === 'ollama');
     const model = typeof b.model === 'string' ? b.model.trim() : '';
-    const apiKey = typeof b.api_key === 'string' ? b.api_key.trim() : null;
+    let apiKey = typeof b.api_key === 'string' && b.api_key.trim() ? b.api_key.trim() : null;
+    if (!apiKey && typeof b.principal_id === 'string' && b.principal_id.trim()) {
+      const existing = await env.DB.prepare('SELECT encrypted_secret FROM agent_bridges WHERE principal_id = ?')
+        .bind(b.principal_id.trim()).first<{ encrypted_secret: string | null }>();
+      apiKey = await decryptSecret(env, existing?.encrypted_secret);
+    }
     const extraConfig = b.extra_config && typeof b.extra_config === 'object' ? JSON.stringify(b.extra_config) : '{}';
     const draft: AgentBridgeRow = {
       principal_id: 'draft', adapter_type: adapterType, provider_preset: preset, base_url: baseUrl, model,

@@ -117,7 +117,7 @@ flowchart LR
 | `npm run dev:web` | 启动 Vue 3 + Vite 前端热更新（代理 `/api` 到本地 `3000`） |
 | `npm run build:app` | 完整构建前端、文档、PWA、TypeScript 检查与 `wrangler deploy --dry-run` |
 | `npm run build:server` | 构建前端与 Node.js + SQLite 自托管产物 |
-| `npm run test:core` | 运行 94 项全量核心自动化测试（58 项 SQLite 合约 + 36 项 Worker/DO/WebPush/桥接/安全测试） |
+| `npm run test:core` | 运行 95 项全量核心自动化测试（56 项 SQLite 合约 + 39 项 Worker/DO/WebPush/桥接/安全/CLI 测试） |
 
 ---
 

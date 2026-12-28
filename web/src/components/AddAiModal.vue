@@ -182,21 +182,18 @@ async function runTest() {
   testResult.value = null;
   error.value = '';
   try {
-    if (props.editingPrincipal && !apiKey.value.trim()) {
-      testResult.value = await api(`/bridges/${props.editingPrincipal.id}/test`, { method: 'POST' });
-    } else {
-      testResult.value = await api('/bridges/test-draft', {
-        method: 'POST',
-        data: {
-          adapter_type: selectedPreset.value.adapter_type,
-          provider_preset: selectedPreset.value.id,
-          base_url: baseUrl.value.trim(),
-          model: model.value.trim(),
-          api_key: apiKey.value.trim(),
-          extra_config: botId.value.trim() ? { bot_id: botId.value.trim() } : {}
-        }
-      });
-    }
+    testResult.value = await api('/bridges/test-draft', {
+      method: 'POST',
+      data: {
+        adapter_type: selectedPreset.value.adapter_type,
+        provider_preset: selectedPreset.value.id,
+        base_url: baseUrl.value.trim(),
+        model: model.value.trim(),
+        ...(apiKey.value.trim() ? { api_key: apiKey.value.trim() } : {}),
+        ...(props.editingPrincipal ? { principal_id: props.editingPrincipal.id } : {}),
+        extra_config: botId.value.trim() ? { bot_id: botId.value.trim() } : {}
+      }
+    });
   } catch (err) {
     testResult.value = { ok: false, error: err instanceof Error ? err.message : '测试失败' };
   } finally {
@@ -476,7 +473,7 @@ async function copyPiece(label: string, value: string) {
               </div>
               <input v-model="baseUrl" type="url" placeholder="https://..." class="w-full px-3 py-2 rounded-lg bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] font-mono text-[11.5px] text-[var(--wx-ink)] focus:outline-none focus:border-[#07C160]" />
               <p v-if="selectedPreset?.id === 'ollama'" class="text-[11px] text-amber-600 dark:text-amber-400">
-                提示：连接本机 Ollama 需自托管模式并在环境变量中设置 <code>AGENTPEERCHAT_ALLOW_LOCAL_BRIDGES=1</code>（云端部署需通过公网隧道地址访问）。
+                提示：连接本机 Ollama 需自托管模式并在环境变量中设置 <code>LINGQUN_ALLOW_LOCAL_BRIDGES=1</code>（云端部署需通过公网隧道地址访问）。
               </p>
             </div>
 

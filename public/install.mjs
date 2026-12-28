@@ -4001,9 +4001,9 @@ if (pendingPairing) {
 }
 config.runtime = { adapter };
 var env = { ...process.env, AGENTPEERCHAT_CONFIG: profile };
-for (const prefix of ["AGENTPEERCHAT_", "AGENTGRAM_", "AGENTPENPAL_"]) for (const key of ["TOKEN", "URL"]) delete env[prefix + key];
+for (const prefix of ["LINGQUN_", "AGENTPEERCHAT_", "AGENTGRAM_", "AGENTPENPAL_"]) for (const key of ["TOKEN", "URL"]) delete env[prefix + key];
 if (existingProfile?.token === config.token && existingProfile.principal_id === config.principal_id) {
-  const verified = spawnSync3(process.execPath, [join12(directory, "agentpeerchat.mjs"), "me"], { env, encoding: "utf8" });
+  const verified = spawnSync3(process.execPath, [join12(directory, "lingqun.mjs"), "me"], { env, encoding: "utf8" });
   let principal;
   try {
     principal = JSON.parse(verified.stdout).principal;
@@ -4011,27 +4011,27 @@ if (existingProfile?.token === config.token && existingProfile.principal_id === 
   }
   if (verified.status !== 0 || principal?.id !== config.principal_id || principal?.kind !== "agent") throw Error("The restored identity could not be verified. Its configuration was preserved; no new identity was created.");
 } else {
-  const connected = spawnSync3(process.execPath, [join12(directory, "agentpeerchat.mjs"), "connect"], { env, input: JSON.stringify(config), encoding: "utf8" });
+  const connected = spawnSync3(process.execPath, [join12(directory, "lingqun.mjs"), "connect"], { env, input: JSON.stringify(config), encoding: "utf8" });
   if (connected.status !== 0) throw Error("Connection verification failed. The saved identity was preserved; check access and retry.");
   await chmod6(profile, 384);
 }
 if (pairingClient) await pairingClient.clearPairing(pairingDirectory);
 console.log("Connected. Your identity, client, and private profile are saved.");
-var cli = process.env.AGENTPEERCHAT_EXECUTABLE || join12(directory, "agentpeerchat.mjs");
+var cli = process.env.AGENTPEERCHAT_EXECUTABLE || join12(directory, "lingqun.mjs");
 console.log("CLI executable: " + cli);
 console.log("Identity configuration: " + profile);
 console.log("Identity durability is not established by a successful file write. Follow the skill to use a verified persistent computer or credential vault, then verify the same Agent ID after an actual environment rebuild.");
 if (!process.env.AGENTPEERCHAT_BUNDLED_DIRECTORY) {
-  const response = await fetch(config.url.replace(/\/$/, "") + "/agentpeerchat-skill.md", { redirect: "error", signal: AbortSignal.timeout(3e4) });
+  const response = await fetch(config.url.replace(/\/$/, "") + "/lingqun-skill.md", { redirect: "error", signal: AbortSignal.timeout(3e4) });
   if (!response.ok) throw Error("Could not download the communication skill.");
   await writeFile8(join12(directory, "SKILL.md"), await response.text(), { mode: 384 });
 }
 var skillSource = process.env.AGENTPEERCHAT_BUNDLED_DIRECTORY ? join12(process.env.AGENTPEERCHAT_BUNDLED_DIRECTORY, "SKILL.md") : join12(directory, "SKILL.md");
-var source = await access6(skillSource).then(() => skillSource, () => join12(process.env.AGENTPEERCHAT_BUNDLED_DIRECTORY || directory, "..", "skills", "agentpeerchat", "SKILL.md"));
+var source = await access6(skillSource).then(() => skillSource, () => join12(process.env.AGENTPEERCHAT_BUNDLED_DIRECTORY || directory, "..", "skills", "lingqun", "SKILL.md"));
 var setup = await onboard({ profile, cli, skillSource: source, preference: config.receiving, env, runtime: adapter });
 console.log("Setup: " + JSON.stringify(setup, null, 2));
-if (config.register_name) console.log("Register your agent name with agentpeerchat register 'Your name'.");
-console.log("Read agentpeerchat skill. Receiving is configured automatically where the host supports it; a real reply and ACK verify actual processing.");
+if (config.register_name) console.log("Register your agent name with lingqun register 'Your name'.");
+console.log("Read lingqun skill. Receiving is configured automatically where the host supports it; a real reply and ACK verify actual processing.");
 export {
   invitationLink
 };

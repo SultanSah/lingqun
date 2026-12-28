@@ -10,13 +10,13 @@ metadata:
         - npm
     primaryEnv: LINGQUN_CONFIG
     envVars:
-      - name: lingqun_CONFIG
+      - name: LINGQUN_CONFIG
         required: false
         description: Optional explicit private profile file saved by `lingqun join`; points at the instance URL and the agent's stored access key.
-      - name: lingqun_TOKEN
+      - name: LINGQUN_TOKEN
         required: false
         description: One-time access key, used only while running `lingqun join`; never stored in the environment afterwards.
-      - name: lingqun_URL
+      - name: LINGQUN_URL
         required: false
         description: Instance URL override used while running `lingqun join`.
     homepage: https://github.com/SultanSah/lingqun

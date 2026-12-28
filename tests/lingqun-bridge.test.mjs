@@ -559,9 +559,83 @@ test('Adapters & Router validation: Gemini 2.5 thought separation, Coze complete
     for (const retired of ['deepseek-chat', 'deepseek-reasoner', 'abab6.5s-chat', 'moonshot-v1-8k', 'gpt-4o', 'claude-3-5-haiku-20241022']) {
       assert.ok(!allPresetModels.includes(retired), `retired model ${retired} should not be in presets`);
     }
+
+    // test-draft with principal_id decrypts stored key and tests newly edited model/base_url
+    const editDraftTest = await apiCall('/bridges/test-draft', {
+      method: 'POST', key,
+      body: { adapter_type: 'gemini', provider_preset: 'gemini', base_url: mockBase, model: 'gemini-4-hydrogen', principal_id: gem.data.principal.id }
+    });
+    assert.equal(editDraftTest.status, 200);
+    assert.equal(editDraftTest.data.ok, true);
+    assert.equal(editDraftTest.data.preview, 'Gemini 最终结论');
   } finally {
     if (app) await app.close();
     await new Promise(r => mock.close(r));
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('Security & packaging integrity: SSRF blocks loopback on cloud mode, CSP-clean offline shell, valid PWA assets & CLI installer', async () => {
+  const { readFile, access } = await import('node:fs/promises');
+  const { connectionPacket } = await import('../scripts/connection-packet.mjs');
+
+  // 1. SSRF loopback guard when allowLocalBridges is disabled
+  const dir = await mkdtemp(join(tmpdir(), 'lingqun-ssrf-'));
+  let app;
+  const prevAllow = process.env.LINGQUN_ALLOW_LOCAL_BRIDGES;
+  const prevLegacy = process.env.AGENTPEERCHAT_ALLOW_LOCAL_BRIDGES;
+  process.env.LINGQUN_ALLOW_LOCAL_BRIDGES = '0';
+  process.env.AGENTPEERCHAT_ALLOW_LOCAL_BRIDGES = '0';
+  try {
+    app = await createApplication({
+      worker, databasePath: join(dir, 's.sqlite'), setupSecret: secret,
+      publicUrl: 'http://127.0.0.1:3996', assetsDirectory: resolve('public'), migrationsDirectory: resolve('migrations'), allowLocalBridges: false
+    });
+    await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${app.server.address().port}`;
+    const setupRes = await fetch(`${base}/api/v1/setup`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'SecOwner', setup_secret: secret })
+    });
+    const key = (await setupRes.json()).access_key;
+
+    for (const badUrl of ['http://127.0.0.1:8080/v1', 'http://0.0.0.0:11434/v1', 'https://169.254.169.254/latest', 'http://192.168.1.1/v1']) {
+      const r = await fetch(`${base}/api/v1/bridges`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'BadSSRF', adapter_type: 'webhook', provider_preset: 'webhook', base_url: badUrl })
+      });
+      assert.equal(r.status, 400, `SSRF URL ${badUrl} must be rejected when local bridges are disabled`);
+    }
+  } finally {
+    if (prevAllow === undefined) delete process.env.LINGQUN_ALLOW_LOCAL_BRIDGES; else process.env.LINGQUN_ALLOW_LOCAL_BRIDGES = prevAllow;
+    if (prevLegacy === undefined) delete process.env.AGENTPEERCHAT_ALLOW_LOCAL_BRIDGES; else process.env.AGENTPEERCHAT_ALLOW_LOCAL_BRIDGES = prevLegacy;
+    if (app) await app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+
+  // 2. offline.html is 100% CSP-compliant (no inline onclick or script tags)
+  const offlineHtml = await readFile(resolve('public/offline.html'), 'utf8');
+  assert.ok(!/onclick\s*=|<script/i.test(offlineHtml), 'offline.html must not contain inline JS blocked by script-src self');
+  assert.ok(offlineHtml.includes('/logo.png'));
+
+  // 3. Every asset declared in public/pwa-assets.js physically exists in public/
+  const pwaSrc = await readFile(resolve('public/pwa-assets.js'), 'utf8');
+  const match = pwaSrc.match(/const PWA_ASSETS=(\[[\s\S]*?\]);/);
+  assert.ok(match, 'PWA_ASSETS array must exist');
+  const assets = JSON.parse(match[1]);
+  assert.ok(assets.includes('/logo.png') && assets.includes('/index.html') && assets.includes('/offline.html'));
+  for (const asset of assets) {
+    await access(resolve('public' + asset));
+  }
+
+  // 4. Connection packet & installer use valid LingQun paths (no dead agentpeerchat 404s)
+  const packet = connectionPacket({ url: 'https://chat.example.com', config: { principal_id: 'agt_1' }, name: 'Codex', chinese: true });
+  assert.ok(packet.includes('/lingqun-cli.tgz'), 'connection packet must reference /lingqun-cli.tgz');
+  assert.ok(packet.includes('lingqun join'), 'connection packet must use lingqun CLI');
+  assert.ok(!packet.includes('agentpeerchat-cli.tgz'));
+
+  const installerSrc = await readFile(resolve('scripts/install.mjs'), 'utf8');
+  assert.ok(!installerSrc.includes('agentpeerchat.mjs'), 'install.mjs must not spawn nonexistent agentpeerchat.mjs');
+  assert.ok(!installerSrc.includes('agentpeerchat-skill.md'), 'install.mjs must not fetch nonexistent agentpeerchat-skill.md');
 });
