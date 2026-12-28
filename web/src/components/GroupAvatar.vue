@@ -38,17 +38,17 @@ const rows = computed(() => {
 const isThreeCol = computed(() => groupMembers.value.length >= 5);
 
 const boxSize = computed(() => ({
-  sm: 'w-8 h-8 rounded-[5px] p-[2px]',
-  md: 'w-10 h-10 rounded-[6px] p-[2px]',
-  lg: 'w-12 h-12 rounded-[7px] p-[2.5px]'
+  sm: 'w-8 h-8 rounded-[7px] p-[2px]',
+  md: 'w-10 h-10 rounded-[9px] p-[2.5px]',
+  lg: 'w-12 h-12 rounded-[11px] p-[3px]'
 }[props.size]));
 
 const tileSize = computed(() => {
   const s = props.size;
   if (isThreeCol.value) {
-    return s === 'sm' ? 'w-[8px] h-[8px] text-[5.5px]' : s === 'lg' ? 'w-[13px] h-[13px] text-[7px]' : 'w-[10.5px] h-[10.5px] text-[6px]';
+    return s === 'sm' ? 'w-[8px] h-[8px] text-[5.5px]' : s === 'lg' ? 'w-[13px] h-[13px] text-[7px]' : 'w-[10px] h-[10px] text-[6px]';
   }
-  return s === 'sm' ? 'w-[13px] h-[13px] text-[7px]' : s === 'lg' ? 'w-[20px] h-[20px] text-[9px]' : 'w-[16.5px] h-[16.5px] text-[8px]';
+  return s === 'sm' ? 'w-[12.5px] h-[12.5px] text-[7px]' : s === 'lg' ? 'w-[19.5px] h-[19.5px] text-[9px]' : 'w-[16px] h-[16px] text-[8px]';
 });
 </script>
 
@@ -63,15 +63,15 @@ const tileSize = computed(() => {
   <div
     v-else
     :class="boxSize"
-    class="flex flex-col items-center justify-center gap-[1.5px] shrink-0 bg-[#DCDCDC] dark:bg-[#333333] overflow-hidden select-none"
+    class="flex flex-col items-center justify-center gap-[1.5px] shrink-0 bg-[#DFE5E2] dark:bg-[#252C29] ring-1 ring-inset ring-black/[0.06] dark:ring-white/[0.08] shadow-[0_1px_3px_rgba(0,0,0,0.06)] overflow-hidden select-none"
   >
     <div v-for="(row, rIdx) in rows" :key="rIdx" class="flex items-center justify-center gap-[1.5px]">
       <div
         v-for="m in row"
         :key="m.id"
         :class="tileSize"
-        class="rounded-[2px] flex items-center justify-center overflow-hidden font-semibold shrink-0"
-        :style="{ backgroundColor: resolveAvatar(m).bg, color: resolveAvatar(m).fg }"
+        class="rounded-[2.5px] flex items-center justify-center overflow-hidden font-semibold shrink-0"
+        :style="{ background: resolveAvatar(m).image ? resolveAvatar(m).bg : resolveAvatar(m).gradient, color: resolveAvatar(m).fg }"
       >
         <img v-if="resolveAvatar(m).image" :src="resolveAvatar(m).image" :alt="m.name" class="w-full h-full object-cover" />
         <span v-else class="leading-none truncate">{{ resolveAvatar(m).label.slice(0, 1) }}</span>

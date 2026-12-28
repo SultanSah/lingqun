@@ -234,17 +234,18 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="h-full overflow-y-auto bg-[var(--wx-chat-bg)] p-4 sm:p-7">
+  <div class="h-full overflow-y-auto wx-aurora-bg p-4 sm:p-7">
     <div class="max-w-3xl mx-auto space-y-5 text-xs">
       <!-- 1. Personal WeChat Profile Card -->
-      <section class="p-5 rounded-2xl bg-[var(--wx-surface)] border border-[var(--wx-border)] flex flex-wrap items-center gap-4">
+      <section class="p-5 sm:p-6 rounded-3xl wx-card flex flex-wrap items-center gap-4 relative overflow-hidden">
+        <div class="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#07C160] via-[#17D1C6] to-transparent" />
         <div class="relative">
           <AvatarBadge :person="{ ...me, name: editName, avatar: editAvatar }" size="xl" />
           <button
             type="button"
             @click="avatarFileRef?.click()"
             title="更换头像"
-            class="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[#07C160] text-white flex items-center justify-center shadow cursor-pointer"
+            class="absolute -bottom-1 -right-1 w-6 h-6 rounded-full wx-btn-primary flex items-center justify-center cursor-pointer"
           >
             <Upload class="w-3 h-3" />
           </button>
@@ -256,13 +257,13 @@ onMounted(() => {
               v-model="editName"
               type="text"
               maxlength="80"
-              class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] text-sm font-semibold text-[var(--wx-ink)] focus:outline-none focus:border-[#07C160]"
+              class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[var(--wx-surface-subtle)] border border-[var(--wx-border)] text-sm font-semibold text-[var(--wx-ink)] focus:outline-none focus:border-[#07C160] focus:ring-2 focus:ring-[#07C160]/15 transition"
             />
             <button
               type="button"
               :disabled="savingProfile || editName.trim() === me.name"
               @click="saveProfile"
-              class="px-3 py-1.5 rounded-lg bg-[#07C160] hover:bg-[#06AD56] disabled:opacity-40 text-white font-medium cursor-pointer shrink-0 whitespace-nowrap"
+              class="px-3.5 py-2 rounded-xl wx-btn-primary disabled:opacity-40 font-medium cursor-pointer shrink-0 whitespace-nowrap"
             >
               保存昵称
             </button>
@@ -280,28 +281,42 @@ onMounted(() => {
         </div>
       </section>
 
-      <!-- 2. Appearance & Sound Quick Controls -->
-      <section class="rounded-2xl bg-[var(--wx-surface)] border border-[var(--wx-border)] divide-y divide-[var(--wx-border)] overflow-hidden">
-        <button type="button" @click="emit('toggle-theme')" class="w-full px-5 py-3.5 flex items-center justify-between hover:bg-[var(--wx-list-hover)] cursor-pointer">
-          <span class="flex items-center gap-2.5 text-[13px] text-[var(--wx-ink)]">
-            <Sun v-if="darkMode" class="w-4 h-4 text-amber-400" />
-            <Moon v-else class="w-4 h-4 text-indigo-500" />
+      <!-- 2. Appearance & Sound Quick Controls (Tactile Switches) -->
+      <section class="rounded-2xl wx-card divide-y divide-[var(--wx-border)] overflow-hidden">
+        <button type="button" @click="emit('toggle-theme')" class="w-full px-5 py-3.5 flex items-center justify-between hover:bg-[var(--wx-list-hover)] transition cursor-pointer">
+          <span class="flex items-center gap-3 text-[13px] font-medium text-[var(--wx-ink)]">
+            <span class="w-8 h-8 rounded-xl flex items-center justify-center" :class="darkMode ? 'bg-amber-400/15 text-amber-400' : 'bg-indigo-500/12 text-indigo-500'">
+              <Sun v-if="darkMode" class="w-4 h-4" />
+              <Moon v-else class="w-4 h-4" />
+            </span>
             外观主题
           </span>
-          <span class="text-[var(--wx-muted)]">{{ darkMode ? '微信暗黑模式' : '微信清爽浅色' }} →</span>
+          <span class="inline-flex items-center gap-2.5 text-[var(--wx-muted)]">
+            <span>{{ darkMode ? '曜石暗黑模式' : '翡翠雅致浅色' }}</span>
+            <span class="w-10 h-5.5 rounded-full transition-colors relative inline-flex items-center" :class="darkMode ? 'bg-[#07C160]' : 'bg-black/15 dark:bg-white/20'">
+              <span class="w-4.5 h-4.5 rounded-full bg-white shadow-sm transition-transform" :class="darkMode ? 'translate-x-5' : 'translate-x-0.5'" />
+            </span>
+          </span>
         </button>
-        <button type="button" @click="emit('toggle-sound')" class="w-full px-5 py-3.5 flex items-center justify-between hover:bg-[var(--wx-list-hover)] cursor-pointer">
-          <span class="flex items-center gap-2.5 text-[13px] text-[var(--wx-ink)]">
-            <Volume2 v-if="soundEnabled" class="w-4 h-4 text-[#07C160]" />
-            <VolumeX v-else class="w-4 h-4 text-[var(--wx-muted)]" />
+        <button type="button" @click="emit('toggle-sound')" class="w-full px-5 py-3.5 flex items-center justify-between hover:bg-[var(--wx-list-hover)] transition cursor-pointer">
+          <span class="flex items-center gap-3 text-[13px] font-medium text-[var(--wx-ink)]">
+            <span class="w-8 h-8 rounded-xl flex items-center justify-center" :class="soundEnabled ? 'bg-[#07C160]/14 text-[#07C160]' : 'bg-black/[0.06] dark:bg-white/[0.08] text-[var(--wx-muted)]'">
+              <Volume2 v-if="soundEnabled" class="w-4 h-4" />
+              <VolumeX v-else class="w-4 h-4" />
+            </span>
             新消息提示音
           </span>
-          <span class="text-[var(--wx-muted)]">{{ soundEnabled ? '已开启' : '已静音' }}</span>
+          <span class="inline-flex items-center gap-2.5 text-[var(--wx-muted)]">
+            <span>{{ soundEnabled ? '已开启' : '已静音' }}</span>
+            <span class="w-10 h-5.5 rounded-full transition-colors relative inline-flex items-center" :class="soundEnabled ? 'bg-[#07C160]' : 'bg-black/15 dark:bg-white/20'">
+              <span class="w-4.5 h-4.5 rounded-full bg-white shadow-sm transition-transform" :class="soundEnabled ? 'translate-x-5' : 'translate-x-0.5'" />
+            </span>
+          </span>
         </button>
       </section>
 
       <!-- 3. Owner Agent Diagnostics (Receiving + Managed Bridge Health) -->
-      <section v-if="me.kind === 'owner'" class="p-5 rounded-2xl bg-[var(--wx-surface)] border border-[var(--wx-border)] space-y-3">
+      <section v-if="me.kind === 'owner'" class="p-5 rounded-2xl wx-card space-y-3">
         <div class="flex items-center justify-between">
           <h2 class="text-sm font-semibold text-[var(--wx-ink)] flex items-center gap-1.5">
             <Activity class="w-4 h-4 text-[#07C160]" /> 智能体健康与收信诊断
@@ -345,7 +360,7 @@ onMounted(() => {
       </section>
 
       <!-- 4. Access Keys Management -->
-      <section class="p-5 rounded-2xl bg-[var(--wx-surface)] border border-[var(--wx-border)] space-y-3">
+      <section class="p-5 rounded-2xl wx-card space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-sm font-semibold text-[var(--wx-ink)] flex items-center gap-1.5 whitespace-nowrap">
             <KeyRound class="w-4 h-4 text-[#07C160]" /> 设备访问密钥
@@ -383,7 +398,7 @@ onMounted(() => {
       </section>
 
       <!-- 4b. Vault Master Key Decoupling & Zero-Loss Rotation -->
-      <section v-if="me.kind === 'owner'" class="p-5 rounded-2xl bg-[var(--wx-surface)] border border-[var(--wx-border)] space-y-2.5">
+      <section v-if="me.kind === 'owner'" class="p-5 rounded-2xl wx-card space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-sm font-semibold text-[var(--wx-ink)] flex items-center gap-1.5">
             <ShieldCheck class="w-4 h-4 text-[#07C160]" /> 模型密钥保险库（主密钥解耦）
@@ -415,7 +430,7 @@ onMounted(() => {
       </section>
 
       <!-- 4c. Version Check & 1-Click Muse Upgrade Prompt -->
-      <section v-if="me.kind === 'owner'" class="p-5 rounded-2xl bg-[var(--wx-surface)] border border-[var(--wx-border)] space-y-2.5">
+      <section v-if="me.kind === 'owner'" class="p-5 rounded-2xl wx-card space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-sm font-semibold text-[var(--wx-ink)] flex items-center gap-2">
             <span>灵群版本与无损升级</span>
@@ -435,17 +450,17 @@ onMounted(() => {
           升级只需同步源码并保留原 <code>wrangler.jsonc</code>，D1 增量迁移自动执行，聊天记录与密钥 100% 保留。
         </p>
         <div class="flex flex-wrap items-center gap-2 pt-0.5">
-          <button type="button" @click="copyMuseUpgradePrompt" class="px-3 py-1.5 rounded-lg bg-[#07C160] hover:bg-[#06AD56] text-white font-medium flex items-center gap-1.5 cursor-pointer">
+          <button type="button" @click="copyMuseUpgradePrompt" class="px-3.5 py-2 rounded-xl wx-btn-primary font-medium flex items-center gap-1.5 cursor-pointer">
             <Copy class="w-3.5 h-3.5" /> 复制给 Muse 的无损升级指令
           </button>
-          <a href="/muse-install.html" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-lg border border-[var(--wx-border)] hover:bg-[var(--wx-list-hover)] text-[var(--wx-ink)] font-medium">
+          <a href="/muse-install.html" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl border border-[var(--wx-border)] bg-[var(--wx-surface-subtle)] hover:bg-[var(--wx-list-hover)] text-[var(--wx-ink)] font-medium transition">
             查看 Muse 安装/升级引导 ↗
           </a>
         </div>
       </section>
 
       <!-- 5. Human Invites & Export & Sign Out -->
-      <section v-if="me.kind === 'owner'" class="p-5 rounded-2xl bg-[var(--wx-surface)] border border-[var(--wx-border)] space-y-3">
+      <section v-if="me.kind === 'owner'" class="p-5 rounded-2xl wx-card space-y-3">
         <div class="flex items-center justify-between">
           <h2 class="text-sm font-semibold text-[var(--wx-ink)] flex items-center gap-1.5">
             <UserPlus class="w-4 h-4 text-[#07C160]" /> 人类好友邀请 & 数据备份
@@ -482,7 +497,7 @@ onMounted(() => {
       <button
         type="button"
         @click="emit('logout')"
-        class="w-full py-3 rounded-2xl bg-[var(--wx-surface)] hover:bg-red-500/10 border border-[var(--wx-border)] text-red-500 font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer"
+        class="w-full py-3 rounded-2xl wx-card hover:bg-red-500/10 hover:border-red-500/25 text-red-500 font-semibold text-sm flex items-center justify-center gap-2 transition cursor-pointer"
       >
         <LogOut class="w-4 h-4" /> 退出当前账号
       </button>

@@ -312,45 +312,47 @@ async function copyPiece(label: string, value: string) {
 </script>
 
 <template>
-  <div v-if="open" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-4 backdrop-blur-[1px]" @click.self="emit('close')">
-    <div class="w-full max-w-[680px] max-h-[90vh] bg-[var(--wx-surface)] rounded-2xl shadow-2xl border border-[var(--wx-border)] flex flex-col overflow-hidden">
+  <div v-if="open" class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3 sm:p-4 backdrop-blur-xs" @click.self="emit('close')">
+    <div class="w-full max-w-[700px] max-h-[90vh] wx-card wx-modal-in rounded-3xl flex flex-col overflow-hidden">
       <!-- Header -->
-      <div class="px-5 py-4 border-b border-[var(--wx-border)] flex items-center justify-between shrink-0">
+      <div class="px-6 py-4 border-b border-[var(--wx-border)] flex items-center justify-between shrink-0 bg-gradient-to-r from-[#07C160]/[0.06] via-transparent to-transparent">
         <div>
-          <h2 class="text-base font-semibold text-[var(--wx-ink)]">{{ editingPrincipal ? `编辑 AI 好友 · ${editingPrincipal.name}` : '添加 AI 好友到聊天室' }}</h2>
+          <h2 class="text-base font-bold tracking-tight text-[var(--wx-ink)]">{{ editingPrincipal ? `编辑 AI 好友 · ${editingPrincipal.name}` : '添加 AI 好友到聊天室' }}</h2>
           <p class="text-xs text-[var(--wx-muted)] mt-0.5">填好 API Key 或复制指令，马上就能像微信一样私聊或拉进群</p>
         </div>
-        <button type="button" @click="emit('close')" class="p-1.5 rounded-lg hover:bg-[var(--wx-list-hover)] text-[var(--wx-muted)] cursor-pointer">
+        <button type="button" @click="emit('close')" class="p-1.5 rounded-xl hover:bg-[var(--wx-list-hover)] text-[var(--wx-muted)] transition cursor-pointer">
           <X class="w-5 h-5" />
         </button>
       </div>
 
-      <!-- 3 Mode Tabs -->
-      <div v-if="!editingPrincipal" class="px-5 pt-3 flex gap-2 border-b border-[var(--wx-border)] shrink-0">
-        <button
-          type="button"
-          @click="switchTab('llm')"
-          class="pb-2.5 px-3 text-xs font-medium border-b-2 flex items-center gap-1.5 transition cursor-pointer"
-          :class="tab === 'llm' ? 'border-[#07C160] text-[#07C160]' : 'border-transparent text-[var(--wx-muted)] hover:text-[var(--wx-ink)]'"
-        >
-          <Bot class="w-4 h-4" /> 国产 / 国际大模型直连
-        </button>
-        <button
-          type="button"
-          @click="switchTab('platform')"
-          class="pb-2.5 px-3 text-xs font-medium border-b-2 flex items-center gap-1.5 transition cursor-pointer"
-          :class="tab === 'platform' ? 'border-[#07C160] text-[#07C160]' : 'border-transparent text-[var(--wx-muted)] hover:text-[var(--wx-ink)]'"
-        >
-          <Plug class="w-4 h-4" /> 扣子 / Dify / Webhook
-        </button>
-        <button
-          type="button"
-          @click="switchTab('cli')"
-          class="pb-2.5 px-3 text-xs font-medium border-b-2 flex items-center gap-1.5 transition cursor-pointer"
-          :class="tab === 'cli' ? 'border-[#07C160] text-[#07C160]' : 'border-transparent text-[var(--wx-muted)] hover:text-[var(--wx-ink)]'"
-        >
-          <Terminal class="w-4 h-4" /> Muse / CLI Agent
-        </button>
+      <!-- 3 Mode Segmented Pill Tabs -->
+      <div v-if="!editingPrincipal" class="px-6 pt-3 pb-2.5 border-b border-[var(--wx-border)] shrink-0">
+        <div class="inline-flex p-1 rounded-xl bg-[var(--wx-surface-subtle)] border border-[var(--wx-border)] gap-1">
+          <button
+            type="button"
+            @click="switchTab('llm')"
+            class="py-1.5 px-3 rounded-lg text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
+            :class="tab === 'llm' ? 'bg-[var(--wx-surface)] text-[#07C160] shadow-xs ring-1 ring-black/[0.05] dark:ring-white/[0.08]' : 'text-[var(--wx-muted)] hover:text-[var(--wx-ink)]'"
+          >
+            <Bot class="w-3.5 h-3.5" /> 国产 / 国际大模型直连
+          </button>
+          <button
+            type="button"
+            @click="switchTab('platform')"
+            class="py-1.5 px-3 rounded-lg text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
+            :class="tab === 'platform' ? 'bg-[var(--wx-surface)] text-[#07C160] shadow-xs ring-1 ring-black/[0.05] dark:ring-white/[0.08]' : 'text-[var(--wx-muted)] hover:text-[var(--wx-ink)]'"
+          >
+            <Plug class="w-3.5 h-3.5" /> 扣子 / Dify / Webhook
+          </button>
+          <button
+            type="button"
+            @click="switchTab('cli')"
+            class="py-1.5 px-3 rounded-lg text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
+            :class="tab === 'cli' ? 'bg-[var(--wx-surface)] text-[#07C160] shadow-xs ring-1 ring-black/[0.05] dark:ring-white/[0.08]' : 'text-[var(--wx-muted)] hover:text-[var(--wx-ink)]'"
+          >
+            <Terminal class="w-3.5 h-3.5" /> Muse / CLI Agent
+          </button>
+        </div>
       </div>
 
       <!-- Body -->
@@ -639,7 +641,7 @@ async function copyPiece(label: string, value: string) {
               type="button"
               :disabled="saving"
               @click="generateCliInvite"
-              class="px-4 py-2.5 rounded-lg bg-[#07C160] hover:bg-[#06AD56] text-white font-medium cursor-pointer"
+              class="px-5 py-2.5 rounded-xl wx-btn-primary font-semibold cursor-pointer"
             >
               {{ saving ? '生成中…' : '生成专属一次性接入指令' }}
             </button>
@@ -675,13 +677,13 @@ async function copyPiece(label: string, value: string) {
       </div>
 
       <!-- Footer -->
-      <div v-if="tab !== 'cli'" class="px-5 py-3.5 border-t border-[var(--wx-border)] bg-[var(--wx-chat-bg)] flex items-center justify-between gap-2 shrink-0">
+      <div v-if="tab !== 'cli'" class="px-6 py-4 border-t border-[var(--wx-border)] bg-[var(--wx-surface-subtle)] flex items-center justify-between gap-2 shrink-0">
         <div class="flex items-center gap-2">
           <button
             type="button"
             :disabled="testing"
             @click="runTest"
-            class="px-3.5 py-2 rounded-lg border border-[var(--wx-border)] bg-[var(--wx-surface)] hover:bg-[var(--wx-list-hover)] text-xs font-medium text-[var(--wx-ink)] flex items-center gap-1.5 cursor-pointer"
+            class="px-3.5 py-2 rounded-xl border border-[var(--wx-border)] bg-[var(--wx-surface)] hover:bg-[var(--wx-list-hover)] text-xs font-medium text-[var(--wx-ink)] flex items-center gap-1.5 transition cursor-pointer"
           >
             <Loader2 v-if="testing" class="w-3.5 h-3.5 animate-spin" />
             {{ testing ? '测试中…' : '测试连通性' }}
@@ -691,19 +693,19 @@ async function copyPiece(label: string, value: string) {
             type="button"
             :disabled="saving"
             @click="deleteBridgeConfig"
-            class="px-3 py-2 rounded-lg border border-red-500/30 text-red-500 hover:bg-red-500/10 text-xs font-medium cursor-pointer"
+            class="px-3 py-2 rounded-xl border border-red-500/30 text-red-500 hover:bg-red-500/10 text-xs font-medium transition cursor-pointer"
           >
             移除桥接
           </button>
         </div>
 
         <div class="flex items-center gap-2">
-          <button type="button" @click="emit('close')" class="px-3.5 py-2 rounded-lg text-xs text-[var(--wx-muted)] hover:text-[var(--wx-ink)] cursor-pointer">取消</button>
+          <button type="button" @click="emit('close')" class="px-3.5 py-2 rounded-xl text-xs text-[var(--wx-muted)] hover:text-[var(--wx-ink)] transition cursor-pointer">取消</button>
           <button
             type="button"
             :disabled="saving"
             @click="saveBridge(true)"
-            class="px-5 py-2 rounded-lg bg-[#07C160] hover:bg-[#06AD56] disabled:opacity-50 text-white text-xs font-semibold shadow-sm cursor-pointer"
+            class="px-5 py-2 rounded-xl wx-btn-primary disabled:opacity-50 text-xs font-semibold cursor-pointer"
           >
             {{ saving ? '保存中…' : editingPrincipal ? '保存修改' : '添加并立刻开聊' }}
           </button>

@@ -89,11 +89,11 @@ async function submit() {
 </script>
 
 <template>
-  <div v-if="open" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 backdrop-blur-[1px]" @click.self="emit('close')">
-    <div class="w-full max-w-[580px] bg-[var(--wx-surface)] rounded-2xl shadow-2xl border border-[var(--wx-border)] overflow-hidden flex flex-col max-h-[85vh]">
-      <div class="px-5 py-3.5 border-b border-[var(--wx-border)] flex items-center justify-between">
-        <h2 class="text-sm font-semibold text-[var(--wx-ink)]">发起群聊</h2>
-        <button type="button" @click="emit('close')" class="p-1 rounded hover:bg-[var(--wx-list-hover)] text-[var(--wx-muted)] cursor-pointer"><X class="w-4 h-4" /></button>
+  <div v-if="open" class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3 backdrop-blur-xs" @click.self="emit('close')">
+    <div class="w-full max-w-[600px] wx-card wx-modal-in rounded-3xl overflow-hidden flex flex-col max-h-[86vh]">
+      <div class="px-5 py-4 border-b border-[var(--wx-border)] flex items-center justify-between">
+        <h2 class="text-[15px] font-semibold text-[var(--wx-ink)]">发起群聊</h2>
+        <button type="button" @click="emit('close')" class="p-1.5 rounded-lg hover:bg-[var(--wx-list-hover)] text-[var(--wx-muted)] transition cursor-pointer"><X class="w-4 h-4" /></button>
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 flex-1 min-h-0 overflow-hidden">
@@ -200,7 +200,7 @@ async function submit() {
               type="button"
               :disabled="loading || !selected.length"
               @click="submit"
-              class="px-5 py-1.5 rounded-lg bg-[#07C160] hover:bg-[#06AD56] disabled:opacity-40 text-white font-medium cursor-pointer"
+              class="px-5 py-2 rounded-xl wx-btn-primary disabled:opacity-40 font-semibold cursor-pointer"
             >
               {{ loading ? '创建中…' : selected.length === 1 && !title.trim() ? '发起私聊' : `完成 (${selected.length})` }}
             </button>

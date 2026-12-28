@@ -103,10 +103,10 @@ async function runSearch() {
 </script>
 
 <template>
-  <aside class="w-72 sm:w-80 h-full bg-[var(--wx-surface)] border-l border-[var(--wx-border)] flex flex-col shrink-0 z-20 shadow-lg sm:shadow-none">
-    <div class="h-14 px-4 border-b border-[var(--wx-border)] flex items-center justify-between shrink-0">
+  <aside class="w-72 sm:w-80 h-full bg-[var(--wx-surface)] border-l border-[var(--wx-border)] flex flex-col shrink-0 z-20 shadow-[var(--wx-shadow-float)] sm:shadow-none">
+    <div class="h-14 px-4 border-b border-[var(--wx-border)] wx-glass-header flex items-center justify-between shrink-0">
       <span class="text-sm font-semibold text-[var(--wx-ink)]">聊天信息</span>
-      <button type="button" @click="emit('close')" class="p-1.5 rounded hover:bg-[var(--wx-list-hover)] text-[var(--wx-muted)] cursor-pointer">
+      <button type="button" @click="emit('close')" class="p-1.5 rounded-lg hover:bg-[var(--wx-list-hover)] text-[var(--wx-muted)] transition cursor-pointer">
         <X class="w-4 h-4" />
       </button>
     </div>
@@ -227,7 +227,7 @@ async function runSearch() {
           type="button"
           :disabled="saving"
           @click="saveGroupSettings"
-          class="w-full py-2 rounded-lg bg-[#07C160] hover:bg-[#06AD56] text-white font-medium text-xs cursor-pointer"
+          class="w-full py-2 rounded-xl wx-btn-primary font-medium text-xs cursor-pointer"
         >
           {{ saving ? '保存中…' : '保存群设置' }}
         </button>
