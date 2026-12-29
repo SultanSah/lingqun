@@ -346,7 +346,6 @@ async function sendMessage(payload: { content: string; mentions: string[]; reply
 }
 
 async function recallMessage(msg: Message) {
-  if (!confirm('确定撤回这条消息吗？')) return;
   try {
     await api(`/messages/${msg.id}/recall`, { method: 'POST' });
     await loadActiveThread(false, true);

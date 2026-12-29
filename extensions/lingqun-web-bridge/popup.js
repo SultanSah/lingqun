@@ -11,6 +11,7 @@ const inspectCache = {};
 const expandedAdvanced = {};
 const inlineFeedback = {};
 const draftInvites = {};
+const confirmUnpair = {};
 
 function sendRpc(msg) {
   return new Promise((resolve, reject) => {
@@ -103,7 +104,7 @@ function render(snapshot) {
           <button class="btn-sm" data-inspect="${id}">检测页面</button>
           <button class="btn-sm" data-toggle="${id}" data-next="${slot.enabled ? '0' : '1'}">${slot.enabled ? '暂停' : '恢复'}</button>
           <button class="btn-sm" data-adv="${id}">${advOpen ? '收起选择器' : '高级选择器'}</button>
-          <button class="btn-sm btn-sm-danger" data-unpair="${id}">解绑</button>
+          <button class="btn-sm btn-sm-danger" data-unpair="${id}">${confirmUnpair[id] ? '确认解绑？' : '解绑'}</button>
         </div>
         ${runtime.lastError ? `<div class="status-line err">${escapeHtml(runtime.lastError)}</div>` : ''}
         ${fb ? `<div class="status-line ${fb.cls}">${escapeHtml(fb.text)}</div>` : ''}
@@ -253,7 +254,12 @@ slotsEl.addEventListener('click', async ev => {
 
   if (btn.dataset.unpair) {
     const id = btn.dataset.unpair;
-    if (!confirm('确定解绑该网页好友？解绑后扩展不再代收消息（不影响灵群历史记录）。')) return;
+    if (!confirmUnpair[id]) {
+      confirmUnpair[id] = true;
+      await refresh();
+      return;
+    }
+    delete confirmUnpair[id];
     await sendRpc({ type: 'UNPAIR_SLOT', platformId: id });
     delete inlineFeedback[id];
     delete inspectCache[id];

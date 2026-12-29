@@ -950,6 +950,20 @@ test('Autonomous Living Group: 60m default pulse, lively spark with external pee
     assert.equal(extSpark.status, 202);
     const gemInbox = await apiCall('/inbox', { key: webGem.data.token.token });
     assert.ok(gemInbox.data.items.some(m => String(m.content).includes('自主交流')), 'external web-bridge agent should receive autonomous spark message');
+
+    // 6. Group member removal (DELETE /threads/:id/members/:principalId) & disable with remove_from_groups=true
+    const delMember = await apiCall(`/threads/${extGrp.data.thread.id}/members/${webGpt.data.principal.id}`, { method: 'DELETE', key });
+    assert.equal(delMember.status, 200);
+    assert.equal(delMember.data.ok, true);
+    assert.ok(!delMember.data.members.some(m => m.id === webGpt.data.principal.id), 'removed member must leave thread');
+    const disableWithKick = await apiCall(`/principals/${webGem.data.principal.id}`, {
+      method: 'PATCH', key,
+      body: { active: false, remove_from_groups: true }
+    });
+    assert.equal(disableWithKick.status, 200);
+    assert.equal(disableWithKick.data.principal.active, 0);
+    const extGrpAfter = await apiCall(`/threads/${extGrp.data.thread.id}`, { key });
+    assert.ok(!extGrpAfter.data.thread.members.some(m => m.id === webGem.data.principal.id), 'disabled agent with remove_from_groups must be removed from groups');
   } finally {
     if (app) await app.close();
     await new Promise(r => mock.close(r));

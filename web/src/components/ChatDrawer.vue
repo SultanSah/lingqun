@@ -4,7 +4,7 @@ import type { AgentLearningItem, GroupMemoryItem, GroupVibe, MemoryCategory, Pri
 import { api } from '../api';
 import { DEFAULT_GROUP_RULES, formatWxTime } from '../utils';
 import AvatarBadge from './AvatarBadge.vue';
-import { BellOff, Brain, Flame, Pin, Plus, Search, Shield, Sparkles, Trash2, X } from 'lucide-vue-next';
+import { BellOff, Brain, Flame, Minus, Pin, Plus, Search, Shield, Sparkles, Trash2, X } from 'lucide-vue-next';
 
 const props = defineProps<{
   thread: Thread;
@@ -31,6 +31,9 @@ const maxTurns = ref<number>(props.thread.max_turns || 3);
 const routerPrincipalId = ref<string>(props.thread.router_principal_id || '');
 const saving = ref(false);
 const addingMember = ref(false);
+const removingMemberMode = ref(false);
+const pendingRemoveMember = ref<Principal | null>(null);
+const removingBusy = ref(false);
 const searchText = ref('');
 const searchResults = ref<{ id: string; sender_name: string; content: unknown; created_at: string }[]>([]);
 const searching = ref(false);
@@ -204,6 +207,8 @@ watch(() => props.thread.id, () => {
   routerPrincipalId.value = props.thread.router_principal_id || '';
   searchResults.value = [];
   searchText.value = '';
+  removingMemberMode.value = false;
+  pendingRemoveMember.value = null;
   void loadAutonomy();
 });
 
@@ -245,6 +250,22 @@ async function addParticipant(principalId: string) {
   }
 }
 
+async function confirmRemoveParticipant() {
+  const target = pendingRemoveMember.value;
+  if (!target || removingBusy.value) return;
+  removingBusy.value = true;
+  try {
+    await api(`/threads/${props.thread.id}/members/${encodeURIComponent(target.id)}`, { method: 'DELETE' });
+    pendingRemoveMember.value = null;
+    emit('updated');
+    emit('toast', `已将「${target.name}」移出群聊`);
+  } catch (err) {
+    emit('toast', err instanceof Error ? err.message : '移出群聊失败');
+  } finally {
+    removingBusy.value = false;
+  }
+}
+
 async function runSearch() {
   const q = searchText.value.trim();
   if (!q) { searchResults.value = []; return; }
@@ -272,26 +293,38 @@ async function runSearch() {
     </div>
 
     <div class="flex-1 overflow-y-auto p-4 space-y-5 text-xs">
-      <!-- WeChat Member Avatar Matrix Grid -->
+      <!-- WeChat Member Avatar Matrix Grid (+ Add & - Remove) -->
       <section>
         <div class="text-[11px] text-[var(--wx-muted)] mb-2.5">聊天成员 ({{ members.length }})</div>
         <div class="grid grid-cols-4 gap-y-3 gap-x-2">
-          <button
+          <div
             v-for="m in members"
             :key="m.id"
-            type="button"
-            @click="m.id !== me.id && emit('open-direct', m.id)"
-            class="flex flex-col items-center gap-1 group cursor-pointer"
-            :title="m.id === me.id ? m.name : `点击与 ${m.name} 私聊`"
+            class="relative flex flex-col items-center gap-1"
           >
-            <AvatarBadge :person="m" size="md" :show-presence="true" :online="onlineMap[m.id] ?? null" />
-            <span class="text-[11px] text-[var(--wx-ink-secondary)] truncate w-full text-center group-hover:text-[#07C160]">{{ m.name }}</span>
-          </button>
+            <button
+              type="button"
+              @click="removingMemberMode && m.kind !== 'owner' ? (pendingRemoveMember = m) : (m.id !== me.id && emit('open-direct', m.id))"
+              class="flex flex-col items-center gap-1 group cursor-pointer w-full"
+              :title="removingMemberMode && m.kind !== 'owner' ? `点击将 ${m.name} 移出群聊` : (m.id === me.id ? m.name : `点击与 ${m.name} 私聊`)"
+            >
+              <div class="relative">
+                <AvatarBadge :person="m" size="md" :show-presence="true" :online="onlineMap[m.id] ?? null" />
+                <span
+                  v-if="removingMemberMode && thread.kind === 'group' && me.kind === 'owner' && m.kind !== 'owner'"
+                  class="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-red-500 text-white flex items-center justify-center shadow-sm ring-2 ring-[var(--wx-surface)]"
+                >
+                  <X class="w-2.5 h-2.5" />
+                </span>
+              </div>
+              <span class="text-[11px] text-[var(--wx-ink-secondary)] truncate w-full text-center group-hover:text-[#07C160]">{{ m.name }}</span>
+            </button>
+          </div>
 
           <button
             v-if="thread.kind === 'group'"
             type="button"
-            @click="addingMember = !addingMember"
+            @click="addingMember = !addingMember; removingMemberMode = false; pendingRemoveMember = null"
             class="flex flex-col items-center gap-1 cursor-pointer"
             title="添加群成员"
           >
@@ -300,6 +333,45 @@ async function runSearch() {
             </div>
             <span class="text-[11px] text-[var(--wx-muted)]">添加</span>
           </button>
+
+          <button
+            v-if="thread.kind === 'group' && me.kind === 'owner' && members.some(m => m.kind !== 'owner')"
+            type="button"
+            @click="removingMemberMode = !removingMemberMode; addingMember = false; pendingRemoveMember = null"
+            class="flex flex-col items-center gap-1 cursor-pointer"
+            :title="removingMemberMode ? '退出移出模式' : '移出群成员'"
+          >
+            <div
+              class="w-10 h-10 rounded-[6px] border border-dashed flex items-center justify-center transition"
+              :class="removingMemberMode ? 'border-red-500 bg-red-500/10 text-red-500' : 'border-[var(--wx-muted)] text-[var(--wx-muted)] hover:border-red-500 hover:text-red-500'"
+            >
+              <Minus class="w-5 h-5" />
+            </div>
+            <span class="text-[11px]" :class="removingMemberMode ? 'text-red-500 font-medium' : 'text-[var(--wx-muted)]'">{{ removingMemberMode ? '完成' : '移出' }}</span>
+          </button>
+        </div>
+
+        <!-- Inline Remove Member Confirmation -->
+        <div v-if="pendingRemoveMember" class="mt-3 p-2.5 rounded-lg bg-red-500/8 border border-red-500/30 space-y-2 text-[11.5px]">
+          <div class="font-medium text-red-600 dark:text-red-400">确定将「{{ pendingRemoveMember.name }}」移出当前群聊？</div>
+          <div class="flex items-center gap-1.5">
+            <button
+              type="button"
+              :disabled="removingBusy"
+              @click="confirmRemoveParticipant"
+              class="px-3 py-1 rounded-lg bg-red-500 hover:bg-red-600 text-white font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {{ removingBusy ? '移出中…' : '确认移出' }}
+            </button>
+            <button
+              type="button"
+              :disabled="removingBusy"
+              @click="pendingRemoveMember = null"
+              class="px-2.5 py-1 rounded-lg border border-[var(--wx-border)] bg-[var(--wx-surface)] text-[var(--wx-muted)] cursor-pointer"
+            >
+              取消
+            </button>
+          </div>
         </div>
 
         <!-- Inline Add Member Picker -->

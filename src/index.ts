@@ -260,6 +260,7 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
     if (!updates.length) fail(400, 'invalid_field', 'Provide a name, description, avatar, active state, invitation, or sign-in help permission.');
     const withdrawing = b.active === false || b.can_invite_agents === false;
     const loginWithdrawing = b.active === false || b.can_help_owner_login === false;
+    const removingGroups = b.active === false && b.remove_from_groups === true;
     await env.DB.batch([
       env.DB.prepare('UPDATE principals SET ' + updates.join(', ') + ' WHERE id = ?').bind(...values, target.id),
       ...(withdrawing ? [env.DB.prepare("UPDATE pairings SET status = 'rejected' WHERE created_by = ? AND status IN ('invited','pending')").bind(target.id)] : []),
@@ -267,9 +268,14 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
         env.DB.prepare("UPDATE tokens SET revoked_at = ? WHERE revoked_at IS NULL AND owner_login_grant_id IN (SELECT id FROM owner_login_grants WHERE issuer_id = ?)").bind(now(), target.id),
         env.DB.prepare('DELETE FROM owner_login_grants WHERE issuer_id = ? AND redeemed_at IS NULL').bind(target.id)
       ] : []),
-      ...(b.active !== false ? [] : [env.DB.prepare("UPDATE pairings SET status = 'rejected' WHERE principal_id = ? AND status IN ('invited','pending')").bind(target.id), env.DB.prepare('UPDATE tokens SET revoked_at = ? WHERE principal_id = ? AND revoked_at IS NULL').bind(now(), target.id)])
+      ...(b.active !== false ? [] : [env.DB.prepare("UPDATE pairings SET status = 'rejected' WHERE principal_id = ? AND status IN ('invited','pending')").bind(target.id), env.DB.prepare('UPDATE tokens SET revoked_at = ? WHERE principal_id = ? AND revoked_at IS NULL').bind(now(), target.id)]),
+      ...(removingGroups ? [
+        env.DB.prepare("DELETE FROM thread_members WHERE principal_id = ? AND thread_id IN (SELECT id FROM threads WHERE kind = 'group')").bind(target.id),
+        env.DB.prepare("UPDATE threads SET router_principal_id = NULL WHERE router_principal_id = ?").bind(target.id)
+      ] : [])
     ]);
     await notifyAgents(env, [target.id]);
+    if (b.active === false) await notifyBrowsers(env, [p.id]);
     return json({ principal: await findPrincipal(env, target.id) });
   }
   if (path === '/tokens' && method === 'GET') {
@@ -415,6 +421,26 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
     await notifyAgents(env, added);
     await notifyBrowsers(env, actual.map(m => m.id));
     return json({ members: actual });
+  }
+  match = /^\/threads\/([^/]+)\/members\/([^/]+)$/.exec(path);
+  if (match && method === 'DELETE') {
+    owner(p);
+    const targetThread = await threadAccess(env, match[1], p);
+    if (targetThread.kind === 'direct') fail(400, 'direct_members', 'Direct chats cannot remove participants.');
+    const targetId = match[2];
+    const targetPrincipal = await findPrincipal(env, targetId);
+    if (targetPrincipal.kind === 'owner') fail(400, 'owner_protected', '群主不能被移出群聊。');
+    const inThread = await env.DB.prepare('SELECT 1 FROM thread_members WHERE thread_id = ? AND principal_id = ?')
+      .bind(match[1], targetId).first();
+    if (!inThread) fail(404, 'not_found', '该成员不在当前群聊中。');
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM thread_members WHERE thread_id = ? AND principal_id = ?').bind(match[1], targetId),
+      env.DB.prepare('UPDATE threads SET router_principal_id = NULL WHERE id = ? AND router_principal_id = ?').bind(match[1], targetId)
+    ]);
+    const actual = await threadMembers(env, match[1]);
+    await notifyAgents(env, [targetId]);
+    await notifyBrowsers(env, [...actual.map(m => m.id), targetId]);
+    return json({ ok: true, removed_id: targetId, members: actual });
   }
   match = /^\/threads\/([^/]+)\/receiving$/.exec(path);
   if (match && method === 'GET') {

@@ -25,6 +25,9 @@ const emit = defineEmits<{
 const selectedId = ref<string | null>(null);
 const mobileDetailOpen = ref(false);
 const showDisabled = ref(false);
+const confirmingDisableId = ref<string | null>(null);
+const removeFromGroupsOnDisable = ref(true);
+const busyDisable = ref(false);
 
 const visible = computed(() =>
   props.principals.filter(p => p.id !== props.me.id && (showDisabled.value || p.active))
@@ -39,17 +42,38 @@ const selectedBridge = computed(() => selected.value ? props.bridges.find(b => b
 
 function pickContact(id: string) {
   selectedId.value = id;
+  confirmingDisableId.value = null;
   mobileDetailOpen.value = true;
 }
 
-async function toggleActive(p: Principal) {
-  if (p.active && !confirm(`确定停用「${p.name}」？停用后其访问密钥将立即失效。`)) return;
+async function startToggleActive(p: Principal) {
+  if (p.active) {
+    confirmingDisableId.value = p.id;
+    removeFromGroupsOnDisable.value = true;
+    return;
+  }
+  await commitToggleActive(p, true);
+}
+
+async function commitToggleActive(p: Principal, nextActive: boolean) {
+  busyDisable.value = true;
   try {
-    await api(`/principals/${p.id}`, { method: 'PATCH', data: { active: !p.active } });
+    await api(`/principals/${p.id}`, {
+      method: 'PATCH',
+      data: {
+        active: nextActive,
+        ...(!nextActive && removeFromGroupsOnDisable.value ? { remove_from_groups: true } : {})
+      }
+    });
+    confirmingDisableId.value = null;
     emit('refresh');
-    emit('toast', p.active ? `已停用 ${p.name}` : `已重新启用 ${p.name}`);
+    emit('toast', !nextActive
+      ? (removeFromGroupsOnDisable.value ? `已停用 ${p.name} 并移出所有群聊` : `已停用 ${p.name}`)
+      : `已重新启用 ${p.name}`);
   } catch (err) {
     emit('toast', err instanceof Error ? err.message : '操作失败');
+  } finally {
+    busyDisable.value = false;
   }
 }
 
@@ -226,6 +250,38 @@ async function togglePermission(p: Principal, field: 'can_invite_agents' | 'can_
               </label>
             </div>
 
+            <!-- Inline Non-Blocking Disable Confirmation (Works in Webviews, PWAs & Automated Browsers) -->
+            <div
+              v-if="me.kind === 'owner' && confirmingDisableId === selected.id && selected.active"
+              class="p-3.5 rounded-2xl bg-red-500/8 border border-red-500/30 space-y-2.5 text-xs"
+            >
+              <div class="font-semibold text-red-600 dark:text-red-400">
+                确定停用「{{ selected.name }}」？停用后其访问密钥和未完成邀请将立即失效。
+              </div>
+              <label class="flex items-center gap-2 text-[11.5px] text-[var(--wx-ink-secondary)] cursor-pointer">
+                <input v-model="removeFromGroupsOnDisable" type="checkbox" class="accent-red-500" />
+                <span>同时将它从所有群聊中移出（保留历史消息记录）</span>
+              </label>
+              <div class="flex items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  :disabled="busyDisable"
+                  @click="commitToggleActive(selected, false)"
+                  class="px-3.5 py-1.5 rounded-xl bg-red-500 hover:bg-red-600 text-white font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {{ busyDisable ? '停用中…' : '确认停用' }}
+                </button>
+                <button
+                  type="button"
+                  :disabled="busyDisable"
+                  @click="confirmingDisableId = null"
+                  class="px-3 py-1.5 rounded-xl border border-[var(--wx-border)] bg-[var(--wx-surface)] text-[var(--wx-muted)] hover:text-[var(--wx-ink)] cursor-pointer"
+                >
+                  取消
+                </button>
+              </div>
+            </div>
+
             <div class="flex flex-wrap gap-2.5 pt-1">
               <button
                 v-if="selected.active"
@@ -244,9 +300,10 @@ async function togglePermission(p: Principal, field: 'can_invite_agents' | 'can_
                 <Settings2 class="w-4 h-4" /> 编辑配置
               </button>
               <button
-                v-if="me.kind === 'owner' && selected.kind !== 'owner'"
+                v-if="me.kind === 'owner' && selected.kind !== 'owner' && confirmingDisableId !== selected.id"
                 type="button"
-                @click="toggleActive(selected)"
+                :disabled="busyDisable"
+                @click="startToggleActive(selected)"
                 class="py-2.5 px-3.5 rounded-xl border border-[var(--wx-border)] bg-[var(--wx-surface-subtle)] hover:bg-red-500/10 hover:text-red-500 hover:border-red-500/25 text-xs flex items-center gap-1 transition cursor-pointer"
               >
                 <Power class="w-3.5 h-3.5" /> {{ selected.active ? '停用' : '启用' }}

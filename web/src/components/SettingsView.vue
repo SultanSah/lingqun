@@ -132,10 +132,16 @@ async function mintAccessKey() {
   }
 }
 
-async function revokeToken(id: string, label: string) {
-  if (!confirm(`确定撤销密钥「${label}」？撤销后使用该密钥登录的设备将立即下线。`)) return;
+const confirmingRevokeId = ref<string | null>(null);
+
+async function revokeToken(id: string) {
+  if (confirmingRevokeId.value !== id) {
+    confirmingRevokeId.value = id;
+    return;
+  }
   try {
     await api(`/tokens/${id}`, { method: 'DELETE' });
+    confirmingRevokeId.value = null;
     await loadManagementData();
     emit('toast', '密钥已撤销');
   } catch (err) {
@@ -387,9 +393,24 @@ onMounted(() => {
               <div class="font-medium text-[var(--wx-ink)] truncate">{{ tok.label }} <span class="text-[var(--wx-muted)] font-normal">· {{ tok.principal_name }}</span></div>
               <div class="text-[11px] text-[var(--wx-muted)]">创建于 {{ formatWxTime(tok.created_at, true) }}</div>
             </div>
-            <button type="button" @click="revokeToken(tok.id, tok.label)" class="px-2.5 py-1 rounded border border-[var(--wx-border)] hover:bg-red-500/10 hover:text-red-500 text-[11px] cursor-pointer shrink-0 whitespace-nowrap">
-              撤销
-            </button>
+            <div class="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                @click="revokeToken(tok.id)"
+                class="px-2.5 py-1 rounded border text-[11px] cursor-pointer whitespace-nowrap"
+                :class="confirmingRevokeId === tok.id ? 'border-red-500 bg-red-500 text-white' : 'border-[var(--wx-border)] hover:bg-red-500/10 hover:text-red-500'"
+              >
+                {{ confirmingRevokeId === tok.id ? '确认撤销' : '撤销' }}
+              </button>
+              <button
+                v-if="confirmingRevokeId === tok.id"
+                type="button"
+                @click="confirmingRevokeId = null"
+                class="px-2 py-1 text-[11px] text-[var(--wx-muted)] hover:text-[var(--wx-ink)] cursor-pointer"
+              >
+                取消
+              </button>
+            </div>
           </div>
           <p v-if="!tokens.some(t => !t.revoked_at && t.label !== 'Managed bridge identity')" class="py-3 text-center text-[var(--wx-muted)]">
             暂无其他设备密钥，可随时新建供手机或平板登录

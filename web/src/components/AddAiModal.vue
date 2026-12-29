@@ -102,6 +102,7 @@ const modelFilter = ref('');
 const testing = ref(false);
 const testResult = ref<{ ok: boolean; latency_ms?: number; preview?: string; error?: string } | null>(null);
 const saving = ref(false);
+const confirmDeleteBridge = ref(false);
 const error = ref('');
 
 // Tab 3: External CLI Agent & Web-Relay Friend pairing state
@@ -225,6 +226,7 @@ async function fetchLiveModels() {
 watch(() => props.open, (isOpen) => {
   if (!isOpen) return;
   error.value = '';
+  confirmDeleteBridge.value = false;
   testResult.value = null;
   cliPacket.value = null;
   cliAgentName.value = '';
@@ -269,6 +271,7 @@ watch(() => props.open, (isOpen) => {
 function switchTab(next: 'llm' | 'platform' | 'cli') {
   tab.value = next;
   error.value = '';
+  confirmDeleteBridge.value = false;
   testResult.value = null;
   if (next === 'llm' && (!selectedPreset.value || selectedPreset.value.category === 'platform')) {
     if (llmPresets.value[0]) applyPreset(llmPresets.value[0]);
@@ -345,11 +348,15 @@ async function saveBridge(startChat: boolean) {
 
 async function deleteBridgeConfig() {
   if (!props.editingPrincipal) return;
-  if (!confirm(`确定删除「${props.editingPrincipal.name}」的模型桥接配置？删除后将不再自动回复（历史聊天记录会保留）。`)) return;
+  if (!confirmDeleteBridge.value) {
+    confirmDeleteBridge.value = true;
+    return;
+  }
   saving.value = true;
   error.value = '';
   try {
     await api(`/bridges/${props.editingPrincipal.id}`, { method: 'DELETE' });
+    confirmDeleteBridge.value = false;
     emit('saved', props.editingPrincipal.id, false);
   } catch (err) {
     error.value = err instanceof Error ? err.message : '删除失败';
@@ -914,9 +921,18 @@ async function copyPiece(label: string, value: string) {
             type="button"
             :disabled="saving"
             @click="deleteBridgeConfig"
-            class="px-3 py-2 rounded-xl border border-red-500/30 text-red-500 hover:bg-red-500/10 text-xs font-medium transition cursor-pointer"
+            class="px-3 py-2 rounded-xl border text-xs font-medium transition cursor-pointer"
+            :class="confirmDeleteBridge ? 'border-red-500 bg-red-500 text-white hover:bg-red-600' : 'border-red-500/30 text-red-500 hover:bg-red-500/10'"
           >
-            移除桥接
+            {{ confirmDeleteBridge ? '确认移除桥接' : '移除桥接' }}
+          </button>
+          <button
+            v-if="editingPrincipal && confirmDeleteBridge"
+            type="button"
+            @click="confirmDeleteBridge = false"
+            class="px-2 py-2 text-xs text-[var(--wx-muted)] hover:text-[var(--wx-ink)] cursor-pointer"
+          >
+            取消
           </button>
         </div>
 
