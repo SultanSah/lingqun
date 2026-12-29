@@ -468,7 +468,7 @@ async function inspectPlatformTab(platformId, openIfMissing = false) {
   }
 }
 
-function shouldRespondToMessage(message, slot, thread, principals, settings) {
+function shouldRespondToMessage(message, slot, thread, recentItems, principals, settings) {
   if (message.sender_id === slot.principalId) return false;
   if (thread.kind === 'direct') return true;
 
@@ -479,8 +479,16 @@ function shouldRespondToMessage(message, slot, thread, principals, settings) {
   const mentionedByName = new RegExp(`@${escapedName}(?=$|[\\s，。！？、,:：;])`, 'u').test(text);
   const explicitlyMentioned = mentionedById || mentionedByName;
 
-  // Strict anti-loop: never reply to another AI agent in a group unless explicitly @mentioned!
-  if (sender?.kind === 'agent') return explicitlyMentioned;
+  // Anti-loop guard when replying to another AI agent in autonomous group chats:
+  // allow natural multi-AI banter when explicitly @mentioned, but stop if the last 4 messages are all agents
+  // (or this slot already spoke twice in the last 4 messages).
+  if (sender?.kind === 'agent') {
+    if (!explicitlyMentioned) return false;
+    const tail = (recentItems || []).filter(m => m.kind !== 'system').slice(-4);
+    const selfCount = tail.filter(m => m.sender_id === slot.principalId).length;
+    if (selfCount >= 2) return false;
+    return true;
+  }
 
   if (explicitlyMentioned) return true;
   if (settings.groupMentionOnly && thread.routing_mode !== 'roundtable') return false;
@@ -488,16 +496,28 @@ function shouldRespondToMessage(message, slot, thread, principals, settings) {
   return true;
 }
 
-function formatPromptForWeb(message, slot, thread, principals) {
+function formatPromptForWeb(message, slot, thread, recentItems, principals) {
   let raw = typeof message.content === 'string' ? message.content : JSON.stringify(message.content || '');
-  // Strip leading @selfName so the web AI receives a clean prompt
   const escaped = slot.principalName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   raw = raw.replace(new RegExp(`^\\s*@${escaped}[\\s，,:：]*`, 'u'), '').trim() || raw.trim();
 
   if (thread.kind === 'direct') return raw;
   const senderName = principals.find(p => p.id === message.sender_id)?.name || '群成员';
   const groupTitle = thread.title || '灵群群聊';
-  return `[来自灵群「${groupTitle}」· ${senderName}] ${raw}`;
+  const peerNames = (thread.members || [])
+    .filter(m => m.id !== slot.principalId && m.active !== 0)
+    .map(m => m.name)
+    .join('、');
+  const prevLines = (recentItems || [])
+    .filter(m => m.id !== message.id && m.kind !== 'system' && m.status !== 'recalled')
+    .slice(-4)
+    .map(m => {
+      const who = principals.find(p => p.id === m.sender_id)?.name || m.sender_id;
+      const bodyTxt = typeof m.content === 'string' ? m.content : JSON.stringify(m.content || '');
+      return `${who}: ${bodyTxt.slice(0, 180)}`;
+    });
+  const ctxBlock = prevLines.length ? `最近群聊上下文：\n${prevLines.join('\n')}\n\n` : '';
+  return `[灵群「${groupTitle}」群聊 · 你是「${slot.principalName}」${peerNames ? `，同群伙伴：${peerNames}` : ''}]\n${ctxBlock}${senderName} 对你说：${raw}\n\n（请像微信群里的活人伙伴一样自然简洁回复，禁止客套套话；如需接力点名其他群友可直接写 @对方昵称；若无需补充请只回【不回复】。）`;
 }
 
 async function askWebTab(platformId, promptText) {
@@ -600,12 +620,14 @@ async function drainInbox(platformId) {
       const freshSlot = freshState.slots[platformId];
       if (!freshSlot?.enabled) break;
 
-      const threadRes = await apiRequest(freshSlot.base, `/threads/${encodeURIComponent(message.thread_id)}?after=0&limit=1`, {
+      const afterSeq = Math.max(0, (message.seq || 0) - 8);
+      const threadRes = await apiRequest(freshSlot.base, `/threads/${encodeURIComponent(message.thread_id)}?after=${afterSeq}&limit=10`, {
         token: freshSlot.token
       });
       const thread = threadRes.thread;
+      const recentItems = Array.isArray(threadRes.items) ? threadRes.items : [];
 
-      if (!shouldRespondToMessage(message, freshSlot, thread, principals, freshState.settings)) {
+      if (!shouldRespondToMessage(message, freshSlot, thread, recentItems, principals, freshState.settings)) {
         await apiRequest(freshSlot.base, `/messages/${encodeURIComponent(message.id)}/ack`, {
           method: 'POST',
           token: freshSlot.token,
@@ -618,7 +640,7 @@ async function drainInbox(platformId) {
       await addLog(platformId, 'info', `收到消息（${thread.kind === 'direct' ? '私聊' : thread.title || '群聊'}），转交浏览器标签页…`);
 
       try {
-        const promptText = formatPromptForWeb(message, freshSlot, thread, principals);
+        const promptText = formatPromptForWeb(message, freshSlot, thread, recentItems, principals);
         const answer = await askWebTab(platformId, promptText);
 
         if (answer.needsHuman) {
@@ -652,6 +674,13 @@ async function drainInbox(platformId) {
         }
 
         const payloadText = truncateUtf8(cleanReply, MAX_REPLY_UTF8_BYTES);
+        // Extract @mentions in group replies so web-bridge AI can naturally hand off to another AI friend!
+        const replyMentions = thread.kind === 'group'
+          ? (thread.members || [])
+              .filter(m => m.id !== freshSlot.principalId && m.active !== 0)
+              .filter(m => new RegExp(`@${m.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[\\s.,!?，。！？:：;；)）】」』])`, 'iu').test(payloadText))
+              .map(m => m.id)
+          : [];
         await apiRequest(freshSlot.base, '/messages', {
           method: 'POST',
           token: freshSlot.token,
@@ -660,7 +689,8 @@ async function drainInbox(platformId) {
             thread_id: message.thread_id,
             reply_to: message.id,
             type: 'text',
-            content: payloadText
+            content: payloadText,
+            ...(replyMentions.length ? { mentions: replyMentions } : {})
           }
         });
         await apiRequest(freshSlot.base, `/messages/${encodeURIComponent(message.id)}/ack`, {

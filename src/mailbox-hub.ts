@@ -4,6 +4,7 @@ import { validStreamKey, validBrowserKey } from './realtime';
 import { notificationSnapshot } from './receiving';
 import { WakeWebhook } from './wake-webhook';
 import { WakeVerification } from './wake-verification';
+import { handleScheduledGroupPulse } from './autonomy-engine';
 
 // One notification coordinator per principal. All durable messages remain in D1.
 export class MailboxHub extends DurableObject<Env> {
@@ -45,6 +46,21 @@ export class MailboxHub extends DurableObject<Env> {
       });
       this.mutations = work.catch(() => {});
       try { return await work; } catch { return new Response(null, { status: 503 }); }
+    }
+    if (path === '/pulse/schedule') {
+      if (request.method === 'DELETE') {
+        await this.ctx.storage.delete('pulse:config');
+        await this.ctx.storage.deleteAlarm();
+        return new Response(null, { status: 204 });
+      }
+      if (request.method === 'POST') {
+        const cfg = await request.json() as { thread_id?: string; next_at_ms?: number };
+        if (!cfg.thread_id || typeof cfg.next_at_ms !== 'number' || !Number.isFinite(cfg.next_at_ms)) return new Response(null, { status: 400 });
+        await this.ctx.storage.put('pulse:config', { thread_id: cfg.thread_id, next_at_ms: cfg.next_at_ms });
+        await this.ctx.storage.setAlarm(Math.max(Date.now() + 5000, cfg.next_at_ms));
+        return new Response(null, { status: 204 });
+      }
+      return new Response(null, { status: 405 });
     }
     if (path === '/wake' && request.method === 'POST') {
       if (!principal) return new Response(null, { status: 400 });
@@ -101,7 +117,14 @@ export class MailboxHub extends DurableObject<Env> {
       }
     }
   }
-  async alarm() { await this.wake.alarm(); }
+  async alarm() {
+    const pulse = await this.ctx.storage.get<{ thread_id: string }>('pulse:config');
+    if (pulse?.thread_id) {
+      await handleScheduledGroupPulse(this.env, pulse.thread_id);
+      return;
+    }
+    await this.wake.alarm();
+  }
   webSocketMessage(socket: WebSocket) { socket.close(1008, 'Notification stream is receive-only'); }
   webSocketClose(socket: WebSocket, code: number, reason: string) { socket.close(code, reason); }
   webSocketError(socket: WebSocket) { socket.close(1011, 'Reconnect'); }

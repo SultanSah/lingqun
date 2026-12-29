@@ -6,10 +6,12 @@ import { createHash } from 'node:crypto';
 
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 
-export function createLocalMailboxHub({ database, origin }) {
+export function createLocalMailboxHub({ database, origin, onPulse }) {
   const wss = new WebSocketServer({ noServer: true });
   /** @type {Map<string, Set<{ ws: import('ws').WebSocket, principal: string, token: string, browser: boolean, connected: number, heartbeat: number | null }>>} */
   const channels = new Map();
+  /** @type {Map<string, ReturnType<typeof setTimeout>>} */
+  const pulseTimers = new Map();
 
   function getChannel(name) {
     let set = channels.get(name);
@@ -147,6 +149,24 @@ export function createLocalMailboxHub({ database, origin }) {
             await sendToChannel(name, payload || JSON.stringify({ type: 'mailbox_changed' }), true);
             return new Response(null, { status: 204 });
           }
+          if (pathname === '/pulse/schedule') {
+            const prev = pulseTimers.get(name);
+            if (prev) { clearTimeout(prev); pulseTimers.delete(name); }
+            if (req.method === 'DELETE') return new Response(null, { status: 204 });
+            if (req.method === 'POST') {
+              const cfg = await req.json();
+              if (cfg?.thread_id && Number.isFinite(cfg?.next_at_ms) && typeof onPulse === 'function') {
+                const delay = Math.max(5000, Math.min(24 * 60 * 60_000, cfg.next_at_ms - Date.now()));
+                const timer = setTimeout(() => {
+                  pulseTimers.delete(name);
+                  void onPulse(cfg.thread_id);
+                }, delay);
+                if (typeof timer.unref === 'function') timer.unref();
+                pulseTimers.set(name, timer);
+              }
+              return new Response(null, { status: 204 });
+            }
+          }
           if (pathname.startsWith('/wake')) {
             return Response.json({ supported: false, configured: false, source: null, wake_webhook: null, verification: null });
           }
@@ -157,6 +177,8 @@ export function createLocalMailboxHub({ database, origin }) {
   };
 
   function close() {
+    for (const timer of pulseTimers.values()) clearTimeout(timer);
+    pulseTimers.clear();
     for (const set of channels.values()) {
       for (const entry of set) {
         try { entry.ws.close(1001, 'Server shutting down'); } catch { /* ignore */ }

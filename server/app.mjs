@@ -65,9 +65,18 @@ export async function createApplication({ worker, databasePath, setupSecret, pub
   try { await chmod(path, 0o600); } catch { /* Windows NTFS ignores POSIX chmod */ }
   try { await database.migrate(resolve(migrationsDirectory)); } catch (error) { database.close(); throw error; }
 
-  const hub = createLocalMailboxHub({ database, origin });
+  let environment;
+  const hub = createLocalMailboxHub({
+    database,
+    origin,
+    onPulse: threadId => {
+      if (environment && typeof worker.runScheduledPulse === 'function') {
+        return worker.runScheduledPulse(environment, threadId);
+      }
+    }
+  });
 
-  const environment = {
+  environment = {
     DB: database,
     SETUP_SECRET: setupSecret,
     NOTIFICATIONS: hub.binding,

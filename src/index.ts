@@ -14,6 +14,7 @@ import { enqueueWakeWebhooks } from './wake-webhook';
 import { wakeRoutes } from './wake-routes';
 import { attachmentRoutes } from './attachments';
 import { bridgeRoutes, regenerateBridgeMessage, scheduleBridgeDispatch } from './bridge-engine';
+import { autonomyRoutes, handleScheduledGroupPulse } from './autonomy-engine';
 
 const VALID_KINDS: MessageKind[] = ['text', 'markdown', 'image', 'file', 'audio', 'card', 'system', 'json', 'url', 'artifact'];
 
@@ -129,6 +130,8 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
   if (attachmentResponse) return attachmentResponse;
   const bridgeResponse = await bridgeRoutes(request, env, path, p);
   if (bridgeResponse) return bridgeResponse;
+  const autonomyResponse = await autonomyRoutes(request, env, path, p, ctx);
+  if (autonomyResponse) return autonomyResponse;
 
   if (path.startsWith('/push/')) {
     if (identity.tokenKind !== 'session' || p.kind === 'agent') fail(403, 'browser_session_required', 'Use your signed-in browser.');
@@ -753,5 +756,8 @@ export default {
     headers.set('X-Frame-Options', 'DENY');
     headers.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  },
+  async runScheduledPulse(env: Env, threadId: string) {
+    return handleScheduledGroupPulse(env, threadId);
   }
-} satisfies ExportedHandler<Env>;
+} satisfies ExportedHandler<Env> & { runScheduledPulse: typeof handleScheduledGroupPulse };

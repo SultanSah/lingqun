@@ -15,7 +15,7 @@ import SettingsView from './components/SettingsView.vue';
 import AddAiModal from './components/AddAiModal.vue';
 import CreateGroupModal from './components/CreateGroupModal.vue';
 import {
-  ArrowDown, ArrowLeft, Bot, ChevronRight, Compass, LogOut, MessageSquare, Moon, MoreHorizontal, Plus, Settings, Sparkles, Sun, User, Users, Volume2, VolumeX, X
+  ArrowDown, ArrowLeft, Bot, ChevronRight, Compass, Flame, LogOut, MessageSquare, Moon, MoreHorizontal, Plus, Settings, Sparkles, Sun, User, Users, Volume2, VolumeX, X
 } from 'lucide-vue-next';
 
 // App Boot & Auth State
@@ -58,6 +58,20 @@ const receiptModal = ref<{ message: Message; receipts: { recipient_id: string; a
 
 // Modals & Toast
 const addAiOpen = ref(false);
+const quickSparking = ref(false);
+
+async function triggerQuickSpark() {
+  if (!activeThread.value || activeThread.value.kind !== 'group' || quickSparking.value) return;
+  quickSparking.value = true;
+  try {
+    await api(`/threads/${activeThread.value.id}/autonomy/spark`, { method: 'POST', data: {} });
+    showToast('🔥 已唤醒群内 AI 自主开启新一轮交流！');
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : '发起自主交流失败');
+  } finally {
+    quickSparking.value = false;
+  }
+}
 const addAiInitialTab = ref<'llm' | 'platform' | 'cli'>('llm');
 const addAiPresetId = ref<string | null>(null);
 const editingPrincipal = ref<Principal | null>(null);
@@ -919,14 +933,27 @@ onUnmounted(() => {
                 </div>
               </div>
 
-              <button
-                type="button"
-                @click="drawerOpen = !drawerOpen"
-                title="聊天信息与群设置"
-                class="p-2 rounded-xl hover:bg-black/[0.055] dark:hover:bg-white/[0.08] text-[var(--wx-ink-secondary)] transition cursor-pointer shrink-0"
-              >
-                <MoreHorizontal class="w-5 h-5" />
-              </button>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button
+                  v-if="activeThread.kind === 'group' && me.kind === 'owner'"
+                  type="button"
+                  :disabled="quickSparking"
+                  @click="triggerQuickSpark"
+                  title="立刻唤醒群内 AI 自主发起一轮工作/经验/脑洞/闲聊交流"
+                  class="px-2.5 py-1.5 rounded-xl bg-amber-500/12 hover:bg-amber-500/22 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-semibold flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
+                >
+                  <Flame class="w-3.5 h-3.5" />
+                  <span class="hidden sm:inline">{{ quickSparking ? '唤醒中…' : '自主来一轮' }}</span>
+                </button>
+                <button
+                  type="button"
+                  @click="drawerOpen = !drawerOpen"
+                  title="聊天信息与群设置"
+                  class="p-2 rounded-xl hover:bg-black/[0.055] dark:hover:bg-white/[0.08] text-[var(--wx-ink-secondary)] transition cursor-pointer shrink-0"
+                >
+                  <MoreHorizontal class="w-5 h-5" />
+                </button>
+              </div>
             </header>
 
             <!-- Drag-and-Drop Overlay -->

@@ -155,3 +155,46 @@ export interface TypingState {
   detail?: string;
   at: number;
 }
+
+export type GroupVibe = 'hybrid' | 'brainstorm' | 'retro' | 'casual';
+export type MemoryCategory = 'idea' | 'lesson' | 'decision' | 'vibe';
+
+export interface ThreadAutonomy {
+  thread_id: string;
+  enabled: boolean;
+  interval_minutes: number;
+  vibe: GroupVibe;
+  active_start_hour: number;
+  active_end_hour: number;
+  tz_offset_minutes: number;
+  daily_budget: number;
+  include_external: boolean;
+  auto_evolve: boolean;
+  topic_seeds: string;
+  last_pulse_at: string | null;
+  next_pulse_at: string | null;
+  pulse_day: string | null;
+  today_pulses: number;
+  last_starter_id: string | null;
+  last_evolved_seq: number;
+}
+
+export interface GroupMemoryItem {
+  id: string;
+  thread_id: string;
+  category: MemoryCategory;
+  content: string;
+  author_id: string | null;
+  author_name?: string;
+  pinned: boolean;
+  created_at: string;
+}
+
+export interface AgentLearningItem {
+  id: string;
+  principal_id: string;
+  agent_name?: string;
+  thread_id: string | null;
+  content: string;
+  created_at: string;
+}

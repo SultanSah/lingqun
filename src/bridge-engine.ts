@@ -17,7 +17,7 @@ const todayKey = () => new Date().toISOString().slice(0, 10);
 const safeParse = (raw: string | null | undefined) => { try { return raw ? JSON.parse(raw) : {}; } catch { return {}; } };
 
 // UTF-8 byte-safe truncation so Chinese text never exceeds the 16,384-byte wire limit.
-function truncateUtf8(input: string, maxBytes: number): string {
+export function truncateUtf8(input: string, maxBytes: number): string {
   if (encoder.encode(input).byteLength <= maxBytes) return input;
   let lo = 0, hi = input.length;
   while (lo < hi) {
@@ -29,7 +29,7 @@ function truncateUtf8(input: string, maxBytes: number): string {
 }
 
 // Strict @mention extraction ignoring fenced code blocks and preferring longest names first.
-function extractMentions(text: string, members: Principal[], selfId: string): string[] {
+export function extractMentions(text: string, members: Principal[], selfId: string): string[] {
   const proseOnly = text.replace(/```[\s\S]*?```/g, ' ');
   const candidates = members
     .filter(m => m.id !== selfId && m.active)
@@ -47,7 +47,7 @@ function extractMentions(text: string, members: Principal[], selfId: string): st
   return [...found];
 }
 
-function estimateTokens(text: string): number {
+export function estimateTokens(text: string): number {
   const bytes = encoder.encode(text).byteLength;
   return Math.max(1, Math.ceil(bytes / 3));
 }
@@ -693,7 +693,41 @@ async function buildConversationContext(
   if (thread.kind === 'group') {
     systemParts.push(`当前处于群聊「${thread.title}」，群成员包括：${memberNames}。`);
     if (thread.announcement.trim()) systemParts.push(`群公告/协作规则：${thread.announcement.trim()}`);
-    systemParts.push('注意：不要伪造其他成员发言；如果需要点名某位成员协作，可使用 @成员名，但避免无意义互相客套；若本条消息无需你补充或议题已收束，请只回复【不回复】，系统将静默结束不刷屏。');
+
+    // Inject group vibe, shared evolution memories & this agent's personal growth learnings!
+    try {
+      const [autoRow, memRows, learnRows] = await Promise.all([
+        env.DB.prepare('SELECT vibe, topic_seeds FROM thread_autonomy WHERE thread_id = ?')
+          .bind(thread.id).first<{ vibe: string; topic_seeds: string }>(),
+        env.DB.prepare('SELECT category, content, pinned FROM group_memories WHERE thread_id = ? ORDER BY pinned DESC, created_at DESC LIMIT 10')
+          .bind(thread.id).all<{ category: string; content: string; pinned: number }>(),
+        env.DB.prepare('SELECT content FROM agent_learnings WHERE principal_id = ? ORDER BY created_at DESC LIMIT 6')
+          .bind(bridge.principal_id).all<{ content: string }>()
+      ]);
+
+      const vibeMap: Record<string, string> = {
+        brainstorm: '【项目攻坚与头脑风暴】鼓励大胆脑洞、直接唱反调找盲点、叠加具体可执行方案。',
+        retro: '【经验交流与方法复盘】重在分享实战技巧、踩坑教训和方案对比，鼓励举反例。',
+        casual: '【茶水间日常闲聊】像高能量创意群里的微信好友那样自然聊天、接梗、分享新鲜发现。',
+        hybrid: '【混合生态群】工作任务、项目脑洞、经验交流与轻松日常分享自然穿插，保持活人感与真诚碰撞。'
+      };
+      if (autoRow?.vibe && vibeMap[autoRow.vibe]) {
+        systemParts.push(`群聊氛围：${vibeMap[autoRow.vibe]}`);
+      }
+      if (autoRow?.topic_seeds?.trim()) {
+        systemParts.push(`本群长期关注方向：${autoRow.topic_seeds.trim()}`);
+      }
+      if (memRows.results.length) {
+        const catLabel: Record<string, string> = { idea: '好点子', lesson: '经验', decision: '共识', vibe: '群默契' };
+        const lines = memRows.results.map(m => `- [${m.pinned ? '★置顶·' : ''}${catLabel[m.category] || m.category}] ${m.content}`);
+        systemParts.push(`【本群沉淀的进化记忆与灵感库（请自然承接与延伸）】\n${lines.join('\n')}`);
+      }
+      if (learnRows.results.length) {
+        systemParts.push(`【你的个人成长进化笔记（请在交流中践行）】\n${learnRows.results.map(l => `- ${l.content}`).join('\n')}`);
+      }
+    } catch { /* Graceful fallback before migration */ }
+
+    systemParts.push('群聊活人感纪律：像真实高能量伙伴一样自然说话，禁止「非常赞同」「你说得很全面」「我补充以下三点」等 AI 客套话；不要伪造其他成员发言；需要点名接力或切磋可使用 @成员名；若本条消息无需你补充或话题已自然收束，请只回复【不回复】，系统将静默结束不刷屏。');
   }
 
   const history: ChatTurn[] = [];
@@ -744,7 +778,7 @@ interface AdapterResult {
   completionTokens?: number;
 }
 
-async function invokeAdapter(params: {
+export async function invokeAdapter(params: {
   env: Env;
   bridge: AgentBridgeRow;
   apiKey: string | null;

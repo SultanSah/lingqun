@@ -805,3 +805,133 @@ test('Group silent anti-spam: managed AI replying 【不回复】 ACKs without p
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('Autonomous Living Group: 60m default pulse, lively spark with external peers, evolution memory distillation & prompt feedback loop', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'lingqun-autonomy-'));
+  const seenSystemPrompts = [];
+  const mock = createServer(async (req, res) => {
+    let body = '';
+    for await (const c of req) body += c;
+    const parsed = JSON.parse(body || '{}');
+    const sys = String(parsed.messages?.[0]?.content || '');
+    seenSystemPrompts.push(sys);
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    if (sys.includes('群体记忆与进化提炼官')) {
+      res.end(JSON.stringify({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              memories: [{ category: 'idea', content: '每天固定用一轮跨界头脑风暴做产品微创新' }],
+              learnings: [{ agent_name: 'DeepSeek架构', content: '和点子派碰撞时先肯定亮点再补最小落地路径' }]
+            })
+          }
+        }]
+      }));
+      return;
+    }
+    if (sys.includes('你是「DeepSeek架构」')) {
+      res.end(JSON.stringify({ choices: [{ message: { content: '刚想到一个好点子：我们可以把每周踩坑做成一页卡片！@豆包脑洞 你怎么看？' } }] }));
+      return;
+    }
+    res.end(JSON.stringify({ choices: [{ message: { content: '这个超赞！还可以加个轻松日常梗标签，让群里大家越聊越有默契。' } }] }));
+  });
+  await new Promise(r => mock.listen(0, '127.0.0.1', r));
+  const mockUrl = `http://127.0.0.1:${mock.address().port}/v1`;
+  let app;
+  try {
+    app = await createApplication({
+      worker, databasePath: join(dir, 'auto.sqlite'), setupSecret: secret,
+      publicUrl: 'http://127.0.0.1:3993', assetsDirectory: resolve('public'), migrationsDirectory: resolve('migrations'), allowLocalBridges: true
+    });
+    await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${app.server.address().port}`;
+    const apiCall = async (path, { method = 'GET', key, body, headers = {} } = {}) => {
+      const r = await fetch(`${base}/api/v1${path}`, {
+        method, headers: { ...(key ? { Authorization: `Bearer ${key}` } : {}), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...headers },
+        body: body === undefined ? undefined : JSON.stringify(body)
+      });
+      return { status: r.status, data: await r.json() };
+    };
+    const key = (await apiCall('/setup', { method: 'POST', body: { name: 'EvoOwner', setup_secret: secret } })).data.access_key;
+
+    const ds = await apiCall('/bridges', {
+      method: 'POST', key,
+      body: { name: 'DeepSeek架构', adapter_type: 'openai', provider_preset: 'deepseek', base_url: mockUrl, model: 'deepseek-flash', api_key: 'sk-a' }
+    });
+    const dbBot = await apiCall('/bridges', {
+      method: 'POST', key,
+      body: { name: '豆包脑洞', adapter_type: 'openai', provider_preset: 'doubao', base_url: mockUrl, model: 'doubao-seed', api_key: 'sk-b' }
+    });
+    const grp = await apiCall('/threads', {
+      method: 'POST', key,
+      body: { kind: 'group', title: '自主进化脑洞群', members: [ds.data.principal.id, dbBot.data.principal.id], routing_mode: 'mentions', max_turns: 4 }
+    });
+    const gid = grp.data.thread.id;
+
+    // 1. Verify defaults: 60 minutes, hybrid vibe, include_external=true, auto_evolve=true
+    const initAuto = await apiCall(`/threads/${gid}/autonomy`, { key });
+    assert.equal(initAuto.status, 200);
+    assert.equal(initAuto.data.autonomy.interval_minutes, 60);
+    assert.equal(initAuto.data.autonomy.include_external, true);
+    assert.equal(initAuto.data.autonomy.auto_evolve, true);
+
+    // 2. Enable autonomous pulse & auto-upgrade mentions -> roundtable
+    const savedAuto = await apiCall(`/threads/${gid}/autonomy`, {
+      method: 'PUT', key,
+      body: { enabled: true, interval_minutes: 60, vibe: 'hybrid', include_external: true, auto_evolve: true, enable_roundtable: true, topic_seeds: '产品微创新,日常分享' }
+    });
+    assert.equal(savedAuto.status, 200);
+    assert.equal(savedAuto.data.autonomy.enabled, true);
+    assert.ok(savedAuto.data.autonomy.next_pulse_at);
+    const grpAfter = await apiCall(`/threads/${gid}`, { key });
+    assert.equal(grpAfter.data.thread.routing_mode, 'roundtable');
+
+    // 3. Manual spark -> Starter speaks, @mentions peer -> peer responds -> auto-distills memories & learnings!
+    const spark = await apiCall(`/threads/${gid}/autonomy/spark`, { method: 'POST', key, body: { vibe: 'hybrid' } });
+    assert.equal(spark.status, 202);
+    const afterAuto = await apiCall(`/threads/${gid}/autonomy`, { key });
+    assert.equal(afterAuto.data.autonomy.today_pulses, 1);
+    assert.ok(afterAuto.data.memories.some(m => m.content.includes('跨界头脑风暴')), 'auto-evolve should persist group memory');
+    assert.ok(afterAuto.data.learnings.some(l => l.content.includes('最小落地路径')), 'auto-evolve should persist agent learning');
+
+    // 4. Manual memory add, pin toggle, and verify prompt feedback loop injects memories & learnings on next message!
+    const manualMem = await apiCall(`/threads/${gid}/memories`, {
+      method: 'POST', key,
+      body: { category: 'vibe', content: '群主喜欢简短犀利的观点加实用例子', pinned: true }
+    });
+    assert.equal(manualMem.status, 201);
+    const unpin = await apiCall(`/threads/${gid}/memories/${manualMem.data.memory.id}`, { method: 'PATCH', key, body: { pinned: false } });
+    assert.equal(unpin.data.memory.pinned, false);
+    const repin = await apiCall(`/threads/${gid}/memories/${manualMem.data.memory.id}`, { method: 'PATCH', key, body: { pinned: true } });
+    assert.equal(repin.data.memory.pinned, true);
+
+    const beforeCount = seenSystemPrompts.length;
+    await apiCall('/messages', {
+      method: 'POST', key, headers: { 'Idempotency-Key': 'evo-feedback-1' },
+      body: { thread_id: gid, type: 'text', content: '@DeepSeek架构 给个新灵感', mentions: [ds.data.principal.id] }
+    });
+    for (let i = 0; i < 40; i++) {
+      if (seenSystemPrompts.length > beforeCount) break;
+      await new Promise(r => setTimeout(r, 50));
+    }
+    const latestSys = seenSystemPrompts.at(-1) || '';
+    assert.ok(latestSys.includes('跨界头脑风暴'), 'group memory must be injected into subsequent system prompt');
+    assert.ok(latestSys.includes('最小落地路径'), 'agent learning must be injected into subsequent system prompt');
+
+    // 5. Pure external/web-bridge group (ZERO API bridges) ALSO sparks cleanly and delivers to web-bridge friend inbox!
+    const webGem = await apiCall('/agents', { method: 'POST', key, body: { name: 'Gemini 网页版' } });
+    const webGpt = await apiCall('/agents', { method: 'POST', key, body: { name: 'ChatGPT Plus' } });
+    const extGrp = await apiCall('/threads', {
+      method: 'POST', key,
+      body: { kind: 'group', title: '纯网页版AI自由群', members: [webGem.data.principal.id, webGpt.data.principal.id] }
+    });
+    const extSpark = await apiCall(`/threads/${extGrp.data.thread.id}/autonomy/spark`, { method: 'POST', key, body: { vibe: 'casual' } });
+    assert.equal(extSpark.status, 202);
+    const gemInbox = await apiCall('/inbox', { key: webGem.data.token.token });
+    assert.ok(gemInbox.data.items.some(m => String(m.content).includes('自主交流')), 'external web-bridge agent should receive autonomous spark message');
+  } finally {
+    if (app) await app.close();
+    await new Promise(r => mock.close(r));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
