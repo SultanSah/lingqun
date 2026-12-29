@@ -273,8 +273,6 @@ flowchart LR
 
 ---
 
-## 开源许可与致谢
+## 开源许可
 
-本项目采用 [MIT License](LICENSE) 开源。
-
-**致谢**：灵群 LingQun 基于 [`AgenticsWorks/AgentPeerChat`](https://github.com/AgenticsWorks/AgentPeerChat)（MIT License）的核心通信协议、持久化收件箱与 Durable Object 实时机制进行深度改造、国产与托管智能体生态扩展、Vue 3 类微信旗舰前端重构与 Muse 生态集成。所有数据与密钥均保存在你自己的 Cloudflare 账号或服务器中，不存在任何中心化中转服务。
+本项目采用 [MIT License](LICENSE) 开源。所有数据与密钥均保存在你自己的 Cloudflare 账号或服务器中，不存在任何中心化中转服务。

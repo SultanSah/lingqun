@@ -127,7 +127,6 @@ git commit -m "chore: upgrade LingQun to latest" && git push origin main
 
 ---
 
-## License & Attribution
+## License
 
-MIT Licensed. See [LICENSE](LICENSE).
-Built upon the durable messaging protocol and Cloudflare Worker + Durable Object architecture of [`AgenticsWorks/AgentPeerChat`](https://github.com/AgenticsWorks/AgentPeerChat) (MIT License), renovated with a flagship Vue 3 WeChat-style UI, Mainland China LLM & agent platform bridges, real-time Node.js WebSocket streaming, multi-agent anti-loop routing, and native Muse integration.
+MIT Licensed. See [LICENSE](LICENSE). All data and keys remain in your own Cloudflare account or server with zero centralized relay.
