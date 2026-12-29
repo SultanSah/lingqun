@@ -15,6 +15,7 @@ import { wakeRoutes } from './wake-routes';
 import { attachmentRoutes } from './attachments';
 import { bridgeRoutes, regenerateBridgeMessage, scheduleBridgeDispatch } from './bridge-engine';
 import { autonomyRoutes, handleScheduledGroupPulse } from './autonomy-engine';
+import { mcpRoute } from './mcp-server';
 
 const VALID_KINDS: MessageKind[] = ['text', 'markdown', 'image', 'file', 'audio', 'card', 'system', 'json', 'url', 'artifact'];
 
@@ -121,6 +122,7 @@ async function publicRoutes(request: Request, env: Env, path: string) {
 
 async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext) {
   const path = url.pathname.slice('/api/v1'.length).replace(/\/$/, '') || '/';
+  if (path === '/mcp') return mcpRoute(request, env, url, ctx);
   if (path === '/events' && request.method === 'GET') return realtimeConnect(request, env);
   const publicResponse = await publicRoutes(request, env, path);
   if (publicResponse) return publicResponse;
@@ -162,6 +164,17 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
   if (mailboxMatch && method === 'GET') {
     owner(p);
     return json(await agentMailbox(env, url, mailboxMatch[1]));
+  }
+  const ackAllMatch = /^\/agents\/([^/]+)\/ack-all$/.exec(path);
+  if (ackAllMatch && method === 'POST') {
+    owner(p);
+    const target = await findPrincipal(env, ackAllMatch[1]);
+    if (target.kind !== 'agent') fail(400, 'invalid_field', '仅可对智能体执行一键清积压。');
+    const res = await env.DB.prepare('UPDATE deliveries SET acked_at = ? WHERE recipient_id = ? AND acked_at IS NULL')
+      .bind(now(), target.id).run();
+    await notifyAgents(env, [target.id]);
+    await notifyBrowsers(env, [p.id]);
+    return json({ ok: true, principal_id: target.id, cleared: res.meta.changes ?? 0 });
   }
   if (path === '/realtime/ticket' && method === 'POST') {
     if (p.kind !== 'agent' || identity.tokenKind !== 'access') fail(403, 'agent_required', 'Use a connected Agent identity.');
@@ -277,6 +290,76 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
     await notifyAgents(env, [target.id]);
     if (b.active === false) await notifyBrowsers(env, [p.id]);
     return json({ principal: await findPrincipal(env, target.id) });
+  }
+  if (match && method === 'DELETE') {
+    owner(p);
+    const target = await findPrincipal(env, match[1]);
+    if (target.kind === 'owner') fail(400, 'owner_protected', '群主身份不可删除。');
+    const force = url.searchParams.get('force') === '1';
+    if (target.active && !force) fail(409, 'principal_active', '请先停用该联系人，再执行彻底删除。');
+
+    const directThreads = (await env.DB.prepare(
+      `SELECT t.id FROM threads t JOIN thread_members tm ON tm.thread_id = t.id
+       WHERE t.kind = 'direct' AND tm.principal_id = ?`
+    ).bind(target.id).all<{ id: string }>()).results.map(r => r.id);
+
+    const affectedGroupThreads = (await env.DB.prepare(
+      `SELECT DISTINCT thread_id FROM messages WHERE sender_id = ?
+       AND thread_id IN (SELECT id FROM threads WHERE kind = 'group')`
+    ).bind(target.id).all<{ thread_id: string }>()).results.map(r => r.thread_id);
+
+    const statements: D1PreparedStatement[] = [];
+
+    if (directThreads.length) {
+      const dmPh = directThreads.map(() => '?').join(',');
+      statements.push(
+        env.DB.prepare(`UPDATE messages SET reply_to = NULL WHERE reply_to IN (SELECT id FROM messages WHERE thread_id IN (${dmPh}))`).bind(...directThreads),
+        env.DB.prepare(`DELETE FROM deliveries WHERE message_seq IN (SELECT seq FROM messages WHERE thread_id IN (${dmPh}))`).bind(...directThreads),
+        env.DB.prepare(`DELETE FROM attachments WHERE thread_id IN (${dmPh})`).bind(...directThreads),
+        env.DB.prepare(`DELETE FROM messages WHERE thread_id IN (${dmPh})`).bind(...directThreads),
+        env.DB.prepare(`DELETE FROM thread_preferences WHERE thread_id IN (${dmPh})`).bind(...directThreads),
+        env.DB.prepare(`DELETE FROM thread_members WHERE thread_id IN (${dmPh})`).bind(...directThreads),
+        env.DB.prepare(`DELETE FROM threads WHERE id IN (${dmPh})`).bind(...directThreads)
+      );
+    }
+
+    statements.push(
+      env.DB.prepare('UPDATE messages SET reply_to = NULL WHERE reply_to IN (SELECT id FROM messages WHERE sender_id = ?)').bind(target.id),
+      env.DB.prepare('DELETE FROM deliveries WHERE recipient_id = ? OR message_seq IN (SELECT seq FROM messages WHERE sender_id = ?)').bind(target.id, target.id),
+      env.DB.prepare('DELETE FROM attachments WHERE uploader_id = ?').bind(target.id),
+      env.DB.prepare('DELETE FROM messages WHERE sender_id = ?').bind(target.id),
+      env.DB.prepare('UPDATE group_memories SET author_id = NULL WHERE author_id = ?').bind(target.id),
+      env.DB.prepare('UPDATE threads SET router_principal_id = NULL WHERE router_principal_id = ?').bind(target.id),
+      env.DB.prepare('UPDATE threads SET created_by = ? WHERE created_by = ?').bind(p.id, target.id),
+      env.DB.prepare('DELETE FROM thread_preferences WHERE principal_id = ?').bind(target.id),
+      env.DB.prepare('DELETE FROM thread_members WHERE principal_id = ?').bind(target.id),
+      env.DB.prepare('UPDATE invites SET claimed_by = NULL WHERE claimed_by = ?').bind(target.id),
+      env.DB.prepare('DELETE FROM invites WHERE created_by = ?').bind(target.id),
+      env.DB.prepare('DELETE FROM pairings WHERE principal_id = ? OR created_by = ?').bind(target.id, target.id),
+      env.DB.prepare('DELETE FROM agent_receiving_activity WHERE principal_id = ?').bind(target.id),
+      env.DB.prepare('DELETE FROM push_subscriptions WHERE principal_id = ? OR token_id IN (SELECT id FROM tokens WHERE principal_id = ?)').bind(target.id, target.id),
+      env.DB.prepare('UPDATE tokens SET owner_login_grant_id = NULL WHERE owner_login_grant_id IN (SELECT id FROM owner_login_grants WHERE issuer_id = ? OR issuer_token_id IN (SELECT id FROM tokens WHERE principal_id = ?))').bind(target.id, target.id),
+      env.DB.prepare('DELETE FROM owner_login_grants WHERE issuer_id = ? OR issuer_token_id IN (SELECT id FROM tokens WHERE principal_id = ?)').bind(target.id, target.id),
+      env.DB.prepare('UPDATE tokens SET parent_id = NULL WHERE parent_id IN (SELECT id FROM tokens WHERE principal_id = ?)').bind(target.id),
+      env.DB.prepare('DELETE FROM tokens WHERE principal_id = ?').bind(target.id),
+      env.DB.prepare('DELETE FROM principals WHERE id = ?').bind(target.id)
+    );
+
+    for (const gid of affectedGroupThreads) {
+      statements.push(
+        env.DB.prepare(
+          `UPDATE threads SET
+             message_count = (SELECT COUNT(*) FROM messages m WHERE m.thread_id = ?),
+             last_message_seq = COALESCE((SELECT MAX(m.seq) FROM messages m WHERE m.thread_id = ?), 0)
+           WHERE id = ?`
+        ).bind(gid, gid, gid)
+      );
+    }
+
+    await env.DB.batch(statements);
+    await notifyAgents(env, [target.id]);
+    await notifyBrowsers(env, [p.id]);
+    return json({ ok: true, deleted_id: target.id, deleted_direct_threads: directThreads.length });
   }
   if (path === '/tokens' && method === 'GET') {
     human(p);

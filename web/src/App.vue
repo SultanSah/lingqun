@@ -191,18 +191,31 @@ const realtime = createRealtimeClient({
       const next = { ...streamingDrafts.value };
       delete next[ev.message_id];
       streamingDrafts.value = next;
+      const existing = messages.value.find(m => m.id === ev.message_id);
+      if (existing && ev.content) {
+        existing.content = ev.content;
+        if (ev.reasoning !== undefined) existing.reasoning = ev.reasoning;
+        existing.status = 'committed';
+      }
       void refreshAll(false);
     } else {
-      streamingDrafts.value = {
-        ...streamingDrafts.value,
-        [ev.message_id]: {
-          message_id: ev.message_id,
-          thread_id: ev.thread_id,
-          sender_id: ev.sender_id,
-          content: ev.content,
-          reasoning: ev.reasoning
-        }
-      };
+      const existing = messages.value.find(m => m.id === ev.message_id);
+      if (existing) {
+        existing.content = ev.content;
+        if (ev.reasoning !== undefined) existing.reasoning = ev.reasoning;
+        existing.status = 'streaming';
+      } else {
+        streamingDrafts.value = {
+          ...streamingDrafts.value,
+          [ev.message_id]: {
+            message_id: ev.message_id,
+            thread_id: ev.thread_id,
+            sender_id: ev.sender_id,
+            content: ev.content,
+            reasoning: ev.reasoning
+          }
+        };
+      }
       if (ev.thread_id === selectedThreadId.value) scrollToBottom(false);
     }
   },
@@ -270,12 +283,14 @@ async function loadActiveThread(forceScroll: boolean, fullReload = false) {
   activeMembers.value = tObj.members || [];
 
   const prevCount = messages.value.length;
+  const existingById = new Map(messages.value.map(m => [m.id, m]));
   if (startCursor === '0') {
     messages.value = page.items;
   } else if (page.items.length) {
-    const existing = new Set(messages.value.map(m => m.id));
     for (const item of page.items) {
-      if (!existing.has(item.id)) messages.value.push(item);
+      const prev = existingById.get(item.id);
+      if (prev) Object.assign(prev, item);
+      else messages.value.push(item);
     }
   }
   loadedCursor.value = page.next_cursor;

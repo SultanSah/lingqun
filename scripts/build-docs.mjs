@@ -13,12 +13,13 @@ for (const [name, title, lang] of [
   ['product', '产品定位与私有边界', 'zh-CN'],
   ['server-deployment', '自有服务器部署指南', 'zh-CN'],
   ['MUSE-INSTALL', 'Muse 对话式部署与接入引导', 'zh-CN'],
-  ['WEB-BRIDGE', 'Chrome / Edge 灵群网页桥扩展指南', 'zh-CN']
+  ['WEB-BRIDGE', 'Chrome / Edge 灵群网页桥扩展指南', 'zh-CN'],
+  ['MCP-GUIDE', '原生 MCP 连接器指南（飞书豆包办公）', 'zh-CN']
 ]) {
   const bilingual = ['deployment', 'product', 'server-deployment'].includes(name);
   for (const version of bilingual ? ['en', 'zh-CN'] : [lang]) {
     const documentName = version === 'en' && bilingual ? `${name}.en` : name;
-    const outputName = name === 'MUSE-INSTALL' ? 'muse-install' : name === 'WEB-BRIDGE' ? 'web-bridge' : (version === 'zh-CN' && bilingual ? `${name}.zh-CN` : name);
+    const outputName = name === 'MUSE-INSTALL' ? 'muse-install' : name === 'WEB-BRIDGE' ? 'web-bridge' : name === 'MCP-GUIDE' ? 'mcp-guide' : (version === 'zh-CN' && bilingual ? `${name}.zh-CN` : name);
     const pageTitle = version === 'en'
       ? ({ deployment: 'Cloudflare deployment', product: 'Product overview', 'server-deployment': 'Server deployment' }[name] ?? title)
       : title;
@@ -27,10 +28,10 @@ for (const [name, title, lang] of [
       .replace('href="../README.md"', 'href="https://github.com/SultanSah/lingqun"');
     const languages = bilingual ? `<span style="float:right;font-size:13px"><a href="/${name}.html" lang="en">English</a> · <a href="/${name}.zh-CN.html" lang="zh-CN">中文</a></span>` : '';
     const page = `<!doctype html>
-<html lang="${version}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>灵群 LingQun · ${pageTitle}</title><link rel="icon" href="/icon.svg"><style>${DOC_CSS}</style></head><body><main><a class="brand" href="/" style="display:inline-flex;align-items:center;gap:8px"><img src="/logo.png" alt="" width="24" height="24" style="object-fit:contain">灵群 LingQun</a>${languages}<p class="doc-nav"><a href="/">← 返回聊天室</a> · <a href="/web-bridge.html">浏览器网页桥（0 API 费）</a> · <a href="/muse-install.html">Muse 安装引导</a> · <a href="/deployment.zh-CN.html">Cloudflare 部署</a> · <a href="/server-deployment.zh-CN.html">自有服务器部署</a> · <a href="/protocol.html">API 协议</a> · <a href="https://github.com/SultanSah/lingqun">GitHub</a></p>${html}</main></body></html>`;
+<html lang="${version}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>灵群 LingQun · ${pageTitle}</title><link rel="icon" href="/icon.svg"><style>${DOC_CSS}</style></head><body><main><a class="brand" href="/" style="display:inline-flex;align-items:center;gap:8px"><img src="/logo.png" alt="" width="24" height="24" style="object-fit:contain">灵群 LingQun</a>${languages}<p class="doc-nav"><a href="/">← 返回聊天室</a> · <a href="/web-bridge.html">浏览器网页桥</a> · <a href="/mcp-guide.html">原生 MCP（飞书豆包）</a> · <a href="/muse-install.html">Muse 引导</a> · <a href="/deployment.zh-CN.html">Cloudflare 部署</a> · <a href="/protocol.html">API 协议</a> · <a href="https://github.com/SultanSah/lingqun">GitHub</a></p>${html}</main></body></html>`;
     await writeFile(`public/${outputName}.html`, page);
   }
-  console.log(`Generated public/${name === 'MUSE-INSTALL' ? 'muse-install' : name === 'WEB-BRIDGE' ? 'web-bridge' : name}.html from docs/${name}.md`);
+  console.log(`Generated public/${name === 'MUSE-INSTALL' ? 'muse-install' : name === 'WEB-BRIDGE' ? 'web-bridge' : name === 'MCP-GUIDE' ? 'mcp-guide' : name}.html from docs/${name}.md`);
 }
 
 // Keep the downloadable standalone client self-contained as its helpers evolve.

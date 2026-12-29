@@ -17,6 +17,7 @@ const MAX_LOGS = 40;
 const REPLY_POLL_MS = 850;
 const REPLY_TIMEOUT_MS = 150000;
 const STABLE_TICKS_REQUIRED = 3; // ~2.5s unchanged text after generation finishes
+const STALE_GENERATING_TICKS = 7; // ~6s unchanged new reply overrides false-positive stop button
 const MAX_REPLY_UTF8_BYTES = 15800;
 
 /** @type {Map<string, { ws: WebSocket | null, pingTimer: number | null, reconnectTimer: number | null, state: string, lastError: string, busy: boolean, draining: boolean }>} */
@@ -382,11 +383,15 @@ async function ensurePlatformTab(platformId, activate = false) {
     try {
       const existing = await chrome.tabs.get(slot.tabId);
       if (existing?.id && existing.url && platform.hostPatterns.some(h => existing.url.includes(h))) {
+        if (existing.discarded) {
+          await chrome.tabs.reload(existing.id);
+          await waitForTabComplete(existing.id, 18000);
+        }
         if (activate) {
           await chrome.tabs.update(existing.id, { active: true });
           if (existing.windowId) await chrome.windows.update(existing.windowId, { focused: true }).catch(() => {});
         }
-        return existing;
+        return await chrome.tabs.get(existing.id);
       }
     } catch {}
   }
@@ -394,7 +399,11 @@ async function ensurePlatformTab(platformId, activate = false) {
   // 2. Find any open tab matching the platform URL
   const tabs = await chrome.tabs.query({ url: platform.urlMatch });
   if (tabs.length) {
-    const picked = tabs.find(t => t.active) || tabs[0];
+    const picked = tabs.find(t => t.active) || tabs.find(t => !t.discarded) || tabs[0];
+    if (picked.discarded) {
+      await chrome.tabs.reload(picked.id);
+      await waitForTabComplete(picked.id, 18000);
+    }
     if (slot) {
       slot.tabId = picked.id;
       await saveState(state);
@@ -403,7 +412,7 @@ async function ensurePlatformTab(platformId, activate = false) {
       await chrome.tabs.update(picked.id, { active: true });
       if (picked.windowId) await chrome.windows.update(picked.windowId, { focused: true }).catch(() => {});
     }
-    return picked;
+    return await chrome.tabs.get(picked.id);
   }
 
   // 3. Open a fresh tab cleanly
@@ -549,6 +558,8 @@ async function askWebTab(platformId, promptText) {
   const snap = await execOnTab(tab.id, pageInspect, [spec]);
   const beforeCount = snap?.responseCount || 0;
   const beforeLastText = snap?.lastText || '';
+  const beforeLastMessageId = snap?.lastMessageId || '';
+  const beforeUrl = snap?.url || '';
 
   // 2. Submit prompt into the real browser tab
   const submit = await execOnTab(tab.id, pageSubmitPrompt, [spec, promptText]);
@@ -561,7 +572,9 @@ async function askWebTab(platformId, promptText) {
   const deadline = Date.now() + REPLY_TIMEOUT_MS;
   let lastSeenText = '';
   let stableTicks = 0;
+  let staleGeneratingTicks = 0;
   let sawActivity = false;
+  let lastPollDiag = null;
 
   await new Promise(r => setTimeout(r, 1100));
 
@@ -569,33 +582,57 @@ async function askWebTab(platformId, promptText) {
     const poll = await execOnTab(tab.id, pagePollResponse, [spec]);
     if (!poll) throw new Error('网页标签页已关闭或失去响应');
     if (poll.needsHuman) return { needsHuman: true, reason: poll.reason, detail: '生成途中触发登录或人机验证' };
+    lastPollDiag = poll;
 
     const countIncreased = poll.responseCount > beforeCount;
+    const messageIdChanged = Boolean(poll.lastMessageId) && poll.lastMessageId !== beforeLastMessageId;
+    const urlSwitchedWithReply = Boolean(beforeUrl && poll.url && poll.url !== beforeUrl && poll.responseCount > 0 && poll.lastText);
     const textChanged = Boolean(poll.lastText) && poll.lastText !== beforeLastText;
-    if (poll.generating || countIncreased || textChanged) sawActivity = true;
+    const hasNewReply = countIncreased || messageIdChanged || urlSwitchedWithReply || textChanged;
 
-    if (sawActivity && (countIncreased || textChanged) && !poll.generating) {
-      if (poll.lastText === lastSeenText && poll.lastText.length > 0) {
-        stableTicks++;
-        if (stableTicks >= STABLE_TICKS_REQUIRED) {
-          return { ok: true, text: poll.lastText };
+    if (poll.generating || hasNewReply) sawActivity = true;
+
+    if (sawActivity && hasNewReply && poll.lastText) {
+      if (!poll.generating) {
+        staleGeneratingTicks = 0;
+        if (poll.lastText === lastSeenText) {
+          stableTicks++;
+          if (stableTicks >= STABLE_TICKS_REQUIRED) {
+            return { ok: true, text: poll.lastText, selector: poll.matchedSelector };
+          }
+        } else {
+          lastSeenText = poll.lastText;
+          stableTicks = 1;
         }
       } else {
-        lastSeenText = poll.lastText;
-        stableTicks = 1;
+        stableTicks = 0;
+        if (poll.lastText === lastSeenText) {
+          staleGeneratingTicks++;
+          // Guard against false-positive stop button selector holding generating=true after reply finished
+          if (staleGeneratingTicks >= STALE_GENERATING_TICKS) {
+            return { ok: true, text: poll.lastText, selector: poll.matchedSelector };
+          }
+        } else {
+          lastSeenText = poll.lastText;
+          staleGeneratingTicks = 1;
+        }
       }
     } else if (poll.lastText) {
       lastSeenText = poll.lastText;
       stableTicks = 0;
+      staleGeneratingTicks = 0;
     }
 
     await new Promise(r => setTimeout(r, REPLY_POLL_MS));
   }
 
-  if (lastSeenText && lastSeenText !== beforeLastText) {
-    return { ok: true, text: lastSeenText };
+  if (lastSeenText && (lastSeenText !== beforeLastText || (lastPollDiag?.lastMessageId && lastPollDiag.lastMessageId !== beforeLastMessageId) || (lastPollDiag?.responseCount || 0) > beforeCount)) {
+    return { ok: true, text: lastSeenText, selector: lastPollDiag?.matchedSelector || '' };
   }
-  throw new Error('等待网页版回复超时（150 秒），请检查标签页网络或登录状态');
+  const diag = lastPollDiag
+    ? ` [count:${beforeCount}->${lastPollDiag.responseCount}, gen:${lastPollDiag.generating}${lastPollDiag.stopSelector ? `(${lastPollDiag.stopSelector})` : ''}, sel:${lastPollDiag.matchedSelector || 'none'}, len:${lastPollDiag.lastText?.length || 0}]`
+    : '';
+  throw new Error(`等待网页版回复超时（150 秒），请检查标签页或自定义回复选择器${diag}`);
 }
 
 async function drainInbox(platformId) {

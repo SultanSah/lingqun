@@ -4,7 +4,7 @@ import type { BridgeConfig, Principal } from '../types';
 import { api } from '../api';
 import { resolveAvatar } from '../avatars';
 import AvatarBadge from './AvatarBadge.vue';
-import { ArrowLeft, Bot, MessageSquare, Plus, Power, Settings2, Terminal, User } from 'lucide-vue-next';
+import { ArrowLeft, Bot, MessageSquare, Plus, Power, Settings2, Terminal, Trash2, User } from 'lucide-vue-next';
 
 const props = defineProps<{
   principals: Principal[];
@@ -26,8 +26,10 @@ const selectedId = ref<string | null>(null);
 const mobileDetailOpen = ref(false);
 const showDisabled = ref(false);
 const confirmingDisableId = ref<string | null>(null);
+const confirmingDeleteId = ref<string | null>(null);
 const removeFromGroupsOnDisable = ref(true);
 const busyDisable = ref(false);
+const busyDelete = ref(false);
 
 const visible = computed(() =>
   props.principals.filter(p => p.id !== props.me.id && (showDisabled.value || p.active))
@@ -43,7 +45,24 @@ const selectedBridge = computed(() => selected.value ? props.bridges.find(b => b
 function pickContact(id: string) {
   selectedId.value = id;
   confirmingDisableId.value = null;
+  confirmingDeleteId.value = null;
   mobileDetailOpen.value = true;
+}
+
+async function commitPermanentDelete(p: Principal) {
+  busyDelete.value = true;
+  try {
+    await api(`/principals/${p.id}`, { method: 'DELETE' });
+    confirmingDeleteId.value = null;
+    if (selectedId.value === p.id) selectedId.value = null;
+    mobileDetailOpen.value = false;
+    emit('refresh');
+    emit('toast', `已彻底删除 ${p.name} 及其私聊与密钥记录`);
+  } catch (err) {
+    emit('toast', err instanceof Error ? err.message : '彻底删除失败');
+  } finally {
+    busyDelete.value = false;
+  }
 }
 
 async function startToggleActive(p: Principal) {
@@ -282,6 +301,37 @@ async function togglePermission(p: Principal, field: 'can_invite_agents' | 'can_
               </div>
             </div>
 
+            <!-- Inline Non-Blocking Permanent Delete Confirmation (Disabled Contacts Only) -->
+            <div
+              v-if="me.kind === 'owner' && confirmingDeleteId === selected.id && !selected.active && selected.kind !== 'owner'"
+              class="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/35 space-y-2.5 text-xs"
+            >
+              <div class="font-semibold text-red-600 dark:text-red-400">
+                确定彻底删除「{{ selected.name }}」？
+              </div>
+              <p class="text-[11.5px] text-[var(--wx-ink-secondary)] leading-relaxed">
+                将永久清除该身份、访问密钥、直连配置、历史发言以及与它的一对一私聊记录，操作不可恢复。
+              </p>
+              <div class="flex items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  :disabled="busyDelete"
+                  @click="commitPermanentDelete(selected)"
+                  class="px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {{ busyDelete ? '删除中…' : '确认彻底删除' }}
+                </button>
+                <button
+                  type="button"
+                  :disabled="busyDelete"
+                  @click="confirmingDeleteId = null"
+                  class="px-3 py-1.5 rounded-xl border border-[var(--wx-border)] bg-[var(--wx-surface)] text-[var(--wx-muted)] hover:text-[var(--wx-ink)] cursor-pointer"
+                >
+                  取消
+                </button>
+              </div>
+            </div>
+
             <div class="flex flex-wrap gap-2.5 pt-1">
               <button
                 v-if="selected.active"
@@ -300,13 +350,22 @@ async function togglePermission(p: Principal, field: 'can_invite_agents' | 'can_
                 <Settings2 class="w-4 h-4" /> 编辑配置
               </button>
               <button
-                v-if="me.kind === 'owner' && selected.kind !== 'owner' && confirmingDisableId !== selected.id"
+                v-if="me.kind === 'owner' && selected.kind !== 'owner' && confirmingDisableId !== selected.id && confirmingDeleteId !== selected.id"
                 type="button"
                 :disabled="busyDisable"
                 @click="startToggleActive(selected)"
                 class="py-2.5 px-3.5 rounded-xl border border-[var(--wx-border)] bg-[var(--wx-surface-subtle)] hover:bg-red-500/10 hover:text-red-500 hover:border-red-500/25 text-xs flex items-center gap-1 transition cursor-pointer"
               >
                 <Power class="w-3.5 h-3.5" /> {{ selected.active ? '停用' : '启用' }}
+              </button>
+              <button
+                v-if="me.kind === 'owner' && !selected.active && selected.kind !== 'owner' && confirmingDeleteId !== selected.id"
+                type="button"
+                :disabled="busyDelete"
+                @click="confirmingDeleteId = selected.id"
+                class="py-2.5 px-3.5 rounded-xl border border-red-500/30 bg-red-500/8 hover:bg-red-500/15 text-red-600 dark:text-red-400 text-xs font-medium flex items-center gap-1 transition cursor-pointer"
+              >
+                <Trash2 class="w-3.5 h-3.5" /> 彻底删除
               </button>
             </div>
           </div>

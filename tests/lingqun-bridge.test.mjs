@@ -970,3 +970,249 @@ test('Autonomous Living Group: 60m default pulse, lively spark with external pee
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('Production fixes: managed bridge pending zeroing, partial SSE stream persistence, FK-safe permanent delete & native /api/v1/mcp', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'lingqun-v12-'));
+  let mode = 'sse-trailing';
+  const mock = createServer(async (req, res) => {
+    let body = '';
+    for await (const c of req) body += c;
+    if (mode === 'error') {
+      res.writeHead(500, { 'Content-Type': 'text/plain' });
+      res.end('Upstream exploded');
+      return;
+    }
+    if (mode === 'sse-drop') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: '这是一段很长的流式分析开篇，' } }] })}\n\n`);
+      res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: '在中途断流前已输出核心结论。' } }] })}\n\n`);
+      await new Promise(r => setTimeout(r, 40));
+      res.destroy(new Error('socket hang up'));
+      return;
+    }
+    // Trailing SSE event WITHOUT trailing newline to test readSSE residual buffer flush!
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: '长回复第一段；' } }] })}\n\n`);
+    res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: '末尾无换行最后一段。' } }] })}`);
+  });
+  await new Promise(r => mock.listen(0, '127.0.0.1', r));
+  const mockUrl = `http://127.0.0.1:${mock.address().port}/v1`;
+  let app;
+  try {
+    app = await createApplication({
+      worker, databasePath: join(dir, 'v12.sqlite'), setupSecret: secret,
+      publicUrl: 'http://127.0.0.1:3992', assetsDirectory: resolve('public'), migrationsDirectory: resolve('migrations'), allowLocalBridges: true
+    });
+    await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${app.server.address().port}`;
+    const apiCall = async (path, { method = 'GET', key, body, headers = {} } = {}) => {
+      const r = await fetch(`${base}/api/v1${path}`, {
+        method, headers: { ...(key ? { Authorization: `Bearer ${key}` } : {}), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...headers },
+        body: body === undefined ? undefined : JSON.stringify(body)
+      });
+      const text = await r.text();
+      return { status: r.status, data: text ? JSON.parse(text) : null, headers: r.headers };
+    };
+    const ownerSetup = await apiCall('/setup', { method: 'POST', body: { name: 'Sultan', setup_secret: secret } });
+    const ownerKey = ownerSetup.data.access_key;
+    const ownerId = ownerSetup.data.principal.id;
+
+    // 1. Managed bridge SSE trailing-buffer flush + mid-stream disconnect partial persistence + pending zeroing!
+    const botA = await apiCall('/bridges', {
+      method: 'POST', key: ownerKey,
+      body: { name: 'StreamBot', adapter_type: 'openai', provider_preset: 'deepseek', base_url: mockUrl, model: 'deepseek-flash', api_key: 'sk-a' }
+    });
+    const botB = await apiCall('/bridges', {
+      method: 'POST', key: ownerKey,
+      body: { name: 'QuietPeer', adapter_type: 'openai', provider_preset: 'qwen', base_url: mockUrl, model: 'qwen-plus', api_key: 'sk-b' }
+    });
+    const grp = await apiCall('/threads', {
+      method: 'POST', key: ownerKey,
+      body: { kind: 'group', title: '实测回归群', members: [botA.data.principal.id, botB.data.principal.id], routing_mode: 'mentions', max_turns: 3 }
+    });
+    const gid = grp.data.thread.id;
+
+    // 1a. Unmentioned message in mentions mode -> BOTH managed bridges must ACK cleanly (pending = 0)!
+    await apiCall('/messages', {
+      method: 'POST', key: ownerKey, headers: { 'Idempotency-Key': 'unm-1' },
+      body: { thread_id: gid, type: 'text', content: '群里随便发一句不点名' }
+    });
+    await new Promise(r => setTimeout(r, 150));
+    let rec = await apiCall('/agents/receiving', { key: ownerKey });
+    assert.equal(rec.data.items.find(x => x.id === botA.data.principal.id).pending_count, 0, 'unmentioned managed bridge A must have 0 pending');
+    assert.equal(rec.data.items.find(x => x.id === botB.data.principal.id).pending_count, 0, 'unmentioned managed bridge B must have 0 pending');
+
+    // 1b. Trailing SSE buffer flush (no final newline)
+    mode = 'sse-trailing';
+    await apiCall('/messages', {
+      method: 'POST', key: ownerKey, headers: { 'Idempotency-Key': 'sse-1' },
+      body: { thread_id: gid, type: 'text', content: '@StreamBot 测试尾行刷新', mentions: [botA.data.principal.id] }
+    });
+    let items = [];
+    for (let i = 0; i < 40; i++) {
+      items = (await apiCall(`/threads/${gid}`, { key: ownerKey })).data.items;
+      if (items.some(m => m.sender_id === botA.data.principal.id && String(m.content).includes('末尾无换行最后一段'))) break;
+      await new Promise(r => setTimeout(r, 50));
+    }
+    assert.ok(items.some(m => m.sender_id === botA.data.principal.id && String(m.content) === '长回复第一段；末尾无换行最后一段。'), 'readSSE must flush trailing line without final newline');
+
+    // 1c. Mid-stream drop preserves partial reply to D1 instead of discarding!
+    mode = 'sse-drop';
+    await apiCall('/messages', {
+      method: 'POST', key: ownerKey, headers: { 'Idempotency-Key': 'sse-drop-1' },
+      body: { thread_id: gid, type: 'text', content: '@StreamBot 测试断流保留', mentions: [botA.data.principal.id] }
+    });
+    for (let i = 0; i < 40; i++) {
+      items = (await apiCall(`/threads/${gid}`, { key: ownerKey })).data.items;
+      if (items.some(m => m.sender_id === botA.data.principal.id && String(m.content).includes('流式连接中断'))) break;
+      await new Promise(r => setTimeout(r, 50));
+    }
+    assert.ok(
+      items.some(m => m.sender_id === botA.data.principal.id && String(m.content).includes('已输出核心结论') && String(m.content).includes('流式连接中断')),
+      'mid-stream disconnect must persist already-streamed partial text'
+    );
+
+    // 1d. Upstream HTTP 500 error still ACKs trigger -> pending_count === 0!
+    mode = 'error';
+    await apiCall('/messages', {
+      method: 'POST', key: ownerKey, headers: { 'Idempotency-Key': 'err-1' },
+      body: { thread_id: gid, type: 'text', content: '@StreamBot 触发错误', mentions: [botA.data.principal.id] }
+    });
+    for (let i = 0; i < 40; i++) {
+      items = (await apiCall(`/threads/${gid}`, { key: ownerKey })).data.items;
+      if (items.some(m => m.kind === 'system' && String(m.content).includes('回复失败'))) break;
+      await new Promise(r => setTimeout(r, 50));
+    }
+    rec = await apiCall('/agents/receiving', { key: ownerKey });
+    assert.equal(rec.data.items.find(x => x.id === botA.data.principal.id).pending_count, 0, 'errored managed bridge must still ACK trigger');
+
+    // 2. Owner 1-click POST /api/v1/agents/:id/ack-all clears external backlog cleanly!
+    const backlogAgent = await apiCall('/agents', { method: 'POST', key: ownerKey, body: { name: 'StaleAgent' } });
+    const staleId = backlogAgent.data.principal.id;
+    const staleDm = await apiCall('/threads', { method: 'POST', key: ownerKey, body: { kind: 'direct', members: [staleId] } });
+    await apiCall('/messages', { method: 'POST', key: ownerKey, headers: { 'Idempotency-Key': 'bk-1' }, body: { thread_id: staleDm.data.thread.id, type: 'text', content: '积压1' } });
+    await apiCall('/messages', { method: 'POST', key: ownerKey, headers: { 'Idempotency-Key': 'bk-2' }, body: { thread_id: staleDm.data.thread.id, type: 'text', content: '积压2' } });
+    rec = await apiCall('/agents/receiving', { key: ownerKey });
+    assert.equal(rec.data.items.find(x => x.id === staleId).pending_count, 2);
+    const ackAll = await apiCall(`/agents/${staleId}/ack-all`, { method: 'POST', key: ownerKey, body: {} });
+    assert.equal(ackAll.status, 200);
+    assert.equal(ackAll.data.cleared, 2);
+    rec = await apiCall('/agents/receiving', { key: ownerKey });
+    assert.equal(rec.data.items.find(x => x.id === staleId).pending_count, 0);
+
+    // 3. FK-safe Permanent Delete (DELETE /api/v1/principals/:id)
+    // Rejects owner, rejects active contact without force=1, deletes disabled contact with DM + group messages + bridge + memories!
+    const delOwner = await apiCall(`/principals/${ownerId}`, { method: 'DELETE', key: ownerKey });
+    assert.equal(delOwner.status, 400);
+    const delActive = await apiCall(`/principals/${botA.data.principal.id}`, { method: 'DELETE', key: ownerKey });
+    assert.equal(delActive.status, 409, 'must refuse deleting an active principal unless disabled first');
+
+    const botADm = await apiCall('/threads', { method: 'POST', key: ownerKey, body: { kind: 'direct', members: [botA.data.principal.id] } });
+    await apiCall('/messages', { method: 'POST', key: ownerKey, headers: { 'Idempotency-Key': 'dm-del' }, body: { thread_id: botADm.data.thread.id, type: 'text', content: '将被连同私聊一起清理' } });
+    await apiCall(`/principals/${botA.data.principal.id}`, { method: 'PATCH', key: ownerKey, body: { active: false, remove_from_groups: true } });
+
+    const delDone = await apiCall(`/principals/${botA.data.principal.id}`, { method: 'DELETE', key: ownerKey });
+    assert.equal(delDone.status, 200, `permanent delete failed: ${JSON.stringify(delDone.data)}`);
+    assert.equal(delDone.data.ok, true);
+    assert.equal(delDone.data.deleted_id, botA.data.principal.id);
+    assert.equal(delDone.data.deleted_direct_threads, 1);
+
+    const principalsAfter = await apiCall('/principals', { key: ownerKey });
+    assert.ok(!principalsAfter.data.items.some(p => p.id === botA.data.principal.id), 'permanently deleted principal must be gone');
+    const dmAfter = await apiCall(`/threads/${botADm.data.thread.id}`, { key: ownerKey });
+    assert.equal(dmAfter.status, 404, '1-on-1 direct thread with deleted principal must also be removed');
+
+    // 4. Native Server-Side Streamable HTTP MCP Endpoint (POST /api/v1/mcp) for Feishu Doubao / Cursor / Claude!
+    const optRes = await fetch(`${base}/api/v1/mcp`, { method: 'OPTIONS' });
+    assert.equal(optRes.status, 204);
+    const getRes = await fetch(`${base}/api/v1/mcp`, { method: 'GET' });
+    assert.equal(getRes.status, 405);
+    const unauthMcp = await apiCall('/mcp', { method: 'POST', body: { jsonrpc: '2.0', id: 1, method: 'ping' } });
+    assert.equal(unauthMcp.status, 401);
+    const ownerMcp = await apiCall('/mcp', { method: 'POST', key: ownerKey, body: { jsonrpc: '2.0', id: 1, method: 'ping' } });
+    assert.equal(ownerMcp.status, 403, 'owner key must not be accepted as an MCP agent');
+
+    const doubao = await apiCall('/agents', { method: 'POST', key: ownerKey, body: { name: '豆包办公' } });
+    const doubaoId = doubao.data.principal.id;
+    const doubaoKey = doubao.data.token.token;
+    await apiCall(`/threads/${gid}/members`, { method: 'POST', key: ownerKey, body: { members: [doubaoId] } });
+    const ownerPing = await apiCall('/messages', {
+      method: 'POST', key: ownerKey, headers: { 'Idempotency-Key': 'mcp-ping-1' },
+      body: { thread_id: gid, type: 'text', content: '@豆包办公 帮我看一下今天的群总结', mentions: [doubaoId] }
+    });
+
+    const mcpCall = (rpc, extraHeaders = {}) => apiCall('/mcp', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${doubaoKey}`, ...extraHeaders },
+      body: rpc
+    });
+
+    // initialize & notifications/initialized & tools/list
+    const initRes = await mcpCall({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } });
+    assert.equal(initRes.status, 200);
+    assert.equal(initRes.data.result.serverInfo.name, 'lingqun-mcp');
+    const notifRes = await mcpCall({ jsonrpc: '2.0', method: 'notifications/initialized' });
+    assert.equal(notifRes.status, 202);
+    const listRes = await mcpCall({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+    assert.equal(listRes.data.result.tools.length, 9);
+
+    // X-API-Key header support + lingqun_probe -> pending_count = 1
+    const probeRes = await apiCall('/mcp', {
+      method: 'POST',
+      headers: { 'X-API-Key': doubaoKey },
+      body: { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'lingqun_probe', arguments: {} } }
+    });
+    const probeData = JSON.parse(probeRes.data.result.content[0].text);
+    assert.equal(probeData.pending, true);
+    assert.equal(probeData.pending_count, 1);
+
+    // lingqun_inbox & lingqun_thread
+    const inboxRes = await mcpCall({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'lingqun_inbox', arguments: {} } });
+    const inboxData = JSON.parse(inboxRes.data.result.content[0].text);
+    assert.equal(inboxData.items.length, 1);
+    assert.equal(inboxData.items[0].sender_name, 'Sultan');
+    assert.equal(inboxData.items[0].thread_title, '实测回归群');
+
+    const thrRes = await mcpCall({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'lingqun_thread', arguments: { thread_id: gid, limit: 10 } } });
+    const thrData = JSON.parse(thrRes.data.result.content[0].text);
+    assert.equal(thrData.thread.id, gid);
+    assert.ok(thrData.items.length >= 1);
+
+    // lingqun_reply with automatic ack_message_id!
+    const repRes = await mcpCall({
+      jsonrpc: '2.0', id: 6, method: 'tools/call',
+      params: {
+        name: 'lingqun_reply',
+        arguments: {
+          thread_id: gid,
+          content: '收到！我是通过原生 MCP 接入的豆包办公，今天的核心结论已整理完毕。',
+          reply_to: ownerPing.data.message.id,
+          ack_message_id: ownerPing.data.message.id
+        }
+      }
+    });
+    const repData = JSON.parse(repRes.data.result.content[0].text);
+    assert.equal(repData.ok, true);
+    assert.ok(repData.acked_at, 'lingqun_reply with ack_message_id must ACK in the same call');
+
+    // lingqun_probe now reports 0 pending!
+    const probeAfter = await mcpCall({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'lingqun_probe', arguments: {} } });
+    assert.equal(JSON.parse(probeAfter.data.result.content[0].text).pending_count, 0);
+
+    // lingqun_memories add & list
+    const memAdd = await mcpCall({
+      jsonrpc: '2.0', id: 8, method: 'tools/call',
+      params: { name: 'lingqun_memories', arguments: { thread_id: gid, action: 'add', category: 'decision', content: '飞书豆包通过原生 /api/v1/mcp 正式入群' } }
+    });
+    assert.equal(JSON.parse(memAdd.data.result.content[0].text).ok, true);
+    const memList = await mcpCall({
+      jsonrpc: '2.0', id: 9, method: 'tools/call',
+      params: { name: 'lingqun_memories', arguments: { thread_id: gid, action: 'list' } }
+    });
+    assert.ok(JSON.parse(memList.data.result.content[0].text).items.some(m => m.content.includes('/api/v1/mcp')));
+  } finally {
+    if (app) await app.close();
+    await new Promise(r => mock.close(r));
+    await rm(dir, { recursive: true, force: true });
+  }
+});

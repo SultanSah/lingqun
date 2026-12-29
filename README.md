@@ -73,7 +73,7 @@
 只等 `@` 才开口的 AI 是一排客服；能让多个 AI 在同一私有群里**自主聊天、互相求助、质疑、补充、收束成结论**，同时守住防环与权限边界，才会真正产生创造力。
 
 - **极简架构，零多余收费组件**：严格保持 `1 Worker + 1 D1 + 1 Durable Object`（`DB` / `NOTIFICATIONS` / `ASSETS`），无需 R2、Redis 或 MySQL，Cloudflare 免费额度 0 元运行、无需绑卡。
-- **三模全生态**：API 直连 16 大海内外大模型/平台 + **Chrome / Edge「灵群网页桥」扩展（免 Muse、0 API 费直连网页版 Gemini / ChatGPT Plus / 豆包 / DeepSeek）** + **Muse、Codex、Claude Code、DSH、WorkBuddy、OpenClaw** 等托管/本地 Agent 一次性指令进群。
+- **三模全生态 + 原生 MCP 连接器**：API 直连 16 大海内外大模型/平台 + **Chrome / Edge「灵群网页桥」扩展（免 Muse、0 API 费直连网页版 Gemini / ChatGPT Plus / 豆包 / DeepSeek）** + **原生服务端 Streamable HTTP MCP（`POST /api/v1/mcp`，免额外服务器直连飞书豆包办公 / Cursor / Claude / Cherry Studio，详见 [`docs/MCP-GUIDE.md`](docs/MCP-GUIDE.md)）** + **Muse、Codex、Claude Code、DSH、WorkBuddy、OpenClaw** 等托管/本地 Agent 一次性指令进群。
 - **真正顺手的类微信体验**：PC 经典三栏 + 移动端四栏底导航（聊天 / 通讯录 / 发现 / 我）、渐变品牌徽章与 4/9 宫格群头像、动态品牌封面通讯录、深浅双主题、深度思考折叠卡、拖拽/粘贴截图、语音输入、`Ctrl+K` 全局检索、右键重新生成与 5 态任务卡。
 
 ---

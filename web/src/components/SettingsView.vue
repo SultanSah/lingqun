@@ -47,6 +47,7 @@ const invites = ref<InviteRow[]>([]);
 const receiving = ref<ReceivingRow[]>([]);
 const loadingDiag = ref(false);
 const testingId = ref<string | null>(null);
+const ackingId = ref<string | null>(null);
 
 const newKeyLabel = ref('');
 const newlyMintedKey = ref('');
@@ -168,6 +169,20 @@ async function revokeInvite(id: string) {
     emit('toast', '已撤销邀请');
   } catch (err) {
     emit('toast', err instanceof Error ? err.message : '撤销失败');
+  }
+}
+
+async function clearAgentBacklog(row: ReceivingRow) {
+  ackingId.value = row.id;
+  try {
+    const res = await api<{ ok: boolean; cleared: number }>(`/agents/${row.id}/ack-all`, { method: 'POST', data: {} });
+    await loadManagementData();
+    emit('refresh');
+    emit('toast', res.cleared > 0 ? `已清空 ${row.name} 的 ${res.cleared} 条待处理积压` : `${row.name} 当前无积压`);
+  } catch (err) {
+    emit('toast', err instanceof Error ? err.message : '清积压失败');
+  } finally {
+    ackingId.value = null;
   }
 }
 
@@ -351,16 +366,28 @@ onMounted(() => {
                 <span v-if="bridgeFor(row.id)?.last_error" class="text-red-500">错误：{{ bridgeFor(row.id)!.last_error }}</span>
               </div>
             </div>
-            <button
-              v-if="bridgeFor(row.id)"
-              type="button"
-              :disabled="testingId === row.id"
-              @click="testBridge(row.id)"
-              class="px-3 py-1.5 rounded-lg border border-[var(--wx-border)] bg-[var(--wx-surface)] hover:bg-[var(--wx-list-hover)] font-medium flex items-center gap-1 cursor-pointer shrink-0"
-            >
-              <Loader2 v-if="testingId === row.id" class="w-3 h-3 animate-spin" />
-              测试连通
-            </button>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button
+                v-if="row.pending_count > 0"
+                type="button"
+                :disabled="ackingId === row.id"
+                @click="clearAgentBacklog(row)"
+                class="px-2.5 py-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 font-medium flex items-center gap-1 cursor-pointer shrink-0"
+              >
+                <Loader2 v-if="ackingId === row.id" class="w-3 h-3 animate-spin" />
+                清积压
+              </button>
+              <button
+                v-if="bridgeFor(row.id)"
+                type="button"
+                :disabled="testingId === row.id"
+                @click="testBridge(row.id)"
+                class="px-3 py-1.5 rounded-lg border border-[var(--wx-border)] bg-[var(--wx-surface)] hover:bg-[var(--wx-list-hover)] font-medium flex items-center gap-1 cursor-pointer shrink-0"
+              >
+                <Loader2 v-if="testingId === row.id" class="w-3 h-3 animate-spin" />
+                测试连通
+              </button>
+            </div>
           </div>
         </div>
       </section>

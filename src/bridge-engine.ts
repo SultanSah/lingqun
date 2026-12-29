@@ -4,7 +4,7 @@ import { avatarValue } from './avatar';
 import { body, fail, hash, id, owner, secret, str } from './security';
 import { decryptSecret, encryptSecret, hasIndependentMasterKey } from './crypto-vault';
 import { BRIDGE_PRESETS, validateBridgeUrl } from './bridge-presets';
-import { broadcastToViewers, notifyAgents, notifyBrowsers, resolveBrowserViewers } from './realtime';
+import { broadcastBrowsers, broadcastToViewers, notifyAgents, notifyBrowsers, resolveBrowserViewers } from './realtime';
 import { loadAttachmentDataUrl } from './attachments';
 
 const VALID_ADAPTERS: BridgeAdapterType[] = ['openai', 'anthropic', 'gemini', 'coze', 'dify', 'fastgpt', 'webhook'];
@@ -16,7 +16,7 @@ const json = (data: unknown, status = 200) => new Response(JSON.stringify(data),
 const todayKey = () => new Date().toISOString().slice(0, 10);
 const safeParse = (raw: string | null | undefined) => { try { return raw ? JSON.parse(raw) : {}; } catch { return {}; } };
 
-// UTF-8 byte-safe truncation so Chinese text never exceeds the 16,384-byte wire limit.
+// UTF-8 byte-safe truncation so Chinese text never exceeds the 16,384-byte wire limit or splits surrogate pairs.
 export function truncateUtf8(input: string, maxBytes: number): string {
   if (encoder.encode(input).byteLength <= maxBytes) return input;
   let lo = 0, hi = input.length;
@@ -25,7 +25,11 @@ export function truncateUtf8(input: string, maxBytes: number): string {
     if (encoder.encode(input.slice(0, mid)).byteLength <= maxBytes) lo = mid;
     else hi = mid - 1;
   }
-  return input.slice(0, lo);
+  let cut = input.slice(0, lo);
+  if (cut.length && cut.charCodeAt(cut.length - 1) >= 0xd800 && cut.charCodeAt(cut.length - 1) <= 0xdbff) {
+    cut = cut.slice(0, -1);
+  }
+  return cut;
 }
 
 // Strict @mention extraction ignoring fenced code blocks and preferring longest names first.
@@ -379,6 +383,20 @@ export async function runBridgeDispatch(env: Env, threadId: string, trigger: Mes
     }>();
   if (!thread) return;
 
+  const placeholders = recipients.map(() => '?').join(',');
+  const bridges = (await env.DB.prepare(
+    `SELECT b.* FROM agent_bridges b JOIN principals p ON p.id = b.principal_id
+     WHERE b.enabled = 1 AND p.active = 1 AND b.principal_id IN (${placeholders})
+     ORDER BY b.created_at ASC, b.principal_id ASC`
+  ).bind(...recipients).all<AgentBridgeRow>()).results;
+  if (!bridges.length) return;
+
+  const store = new D1MessageStore(env.DB);
+  const ackBridges = async (list: AgentBridgeRow[]) => {
+    if (!list.length) return;
+    await Promise.all(list.map(b => store.ack(trigger.id, b.principal_id).catch(() => null)));
+  };
+
   const members = (await env.DB.prepare(
     `SELECT p.* FROM thread_members tm JOIN principals p ON p.id = tm.principal_id WHERE tm.thread_id = ? AND p.active = 1`
   ).bind(threadId).all<Principal>()).results;
@@ -396,8 +414,8 @@ export async function runBridgeDispatch(env: Env, threadId: string, trigger: Mes
       .bind(threadId).first<{ chain_root_seq: number; agent_turns: number }>();
     chainRootSeq = guard?.chain_root_seq ?? trigger.seq;
     if ((guard?.agent_turns ?? 0) >= maxTurns) {
+      await ackBridges(bridges);
       if (thread.kind === 'group') {
-        const store = new D1MessageStore(env.DB);
         const sysText = `本轮智能体协作已达上限（${maxTurns} 轮），等待人类成员发消息或 @ 指定智能体继续。`;
         await store.put({
           id: id('msg'), thread_id: threadId, sender_id: trigger.sender_id, type: 'text', kind: 'system',
@@ -410,20 +428,13 @@ export async function runBridgeDispatch(env: Env, threadId: string, trigger: Mes
     }
   }
 
-  const placeholders = recipients.map(() => '?').join(',');
-  const bridges = (await env.DB.prepare(
-    `SELECT b.* FROM agent_bridges b JOIN principals p ON p.id = b.principal_id
-     WHERE b.enabled = 1 AND p.active = 1 AND b.principal_id IN (${placeholders})
-     ORDER BY b.created_at ASC, b.principal_id ASC`
-  ).bind(...recipients).all<AgentBridgeRow>()).results;
-  if (!bridges.length) return;
-
   let targets: AgentBridgeRow[] = [];
   if (thread.kind === 'direct') {
     targets = bridges.slice(0, 1);
   } else if (trigger.mentions?.length) {
     targets = bridges.filter(b => trigger.mentions!.includes(b.principal_id));
   } else if (thread.routing_mode === 'mentions') {
+    await ackBridges(bridges);
     return;
   } else if (thread.routing_mode === 'roundtable') {
     targets = bridges.slice(0, 2);
@@ -434,13 +445,19 @@ export async function runBridgeDispatch(env: Env, threadId: string, trigger: Mes
     if (!targets.length && senderKind !== 'agent') targets = [bridges[0]];
   }
 
+  const targetIdSet = new Set(targets.map(t => t.principal_id));
+  await ackBridges(bridges.filter(b => !targetIdSet.has(b.principal_id)));
   if (!targets.length) return;
 
-  for (const bridge of targets) {
+  for (let i = 0; i < targets.length; i++) {
+    const bridge = targets[i];
     // Re-check turn guard before every target so recursive @mentions inside a multi-target batch never exceed maxTurns.
     const latestGuard = await env.DB.prepare('SELECT agent_turns FROM thread_turn_guards WHERE thread_id = ?')
       .bind(threadId).first<{ agent_turns: number }>();
-    if ((latestGuard?.agent_turns ?? 0) >= maxTurns) break;
+    if ((latestGuard?.agent_turns ?? 0) >= maxTurns) {
+      await ackBridges(targets.slice(i));
+      break;
+    }
     await executeSingleBridge(env, thread, members, bridge, trigger);
   }
 }
@@ -484,11 +501,16 @@ async function executeSingleBridge(
   trigger: Message,
   customIdemSuffix?: string
 ) {
+  const store = new D1MessageStore(env.DB);
   const memberIds = members.map(m => m.id);
   const viewerIds = await resolveBrowserViewers(env, memberIds);
   const selfPrincipal = members.find(m => m.id === bridge.principal_id);
   const selfName = selfPrincipal?.name || bridge.principal_id;
   const day = todayKey();
+
+  // Managed bridges are server-dispatched and never poll /inbox: ACK trigger immediately upon acceptance
+  // so pending_count always returns to 0 even if an upstream call errors, hits rate limit, or isolate recycles.
+  await store.ack(trigger.id, bridge.principal_id).catch(() => null);
 
   const usage = await env.DB.prepare('SELECT call_count FROM agent_usage_daily WHERE principal_id = ? AND day = ?')
     .bind(bridge.principal_id, day).first<{ call_count: number }>();
@@ -498,7 +520,6 @@ async function executeSingleBridge(
     });
     await env.DB.prepare('UPDATE agent_bridges SET last_error = ? WHERE principal_id = ?')
       .bind(`已达今日调用上限（${bridge.daily_call_limit} 次）`, bridge.principal_id).run();
-    const store = new D1MessageStore(env.DB);
     await store.put({
       id: id('msg'), thread_id: thread.id, sender_id: bridge.principal_id, type: 'text', kind: 'system',
       content: `${selfName} 已达到今日调用上限（${bridge.daily_call_limit} 次），可在通讯录中调高限额。`,
@@ -516,24 +537,72 @@ async function executeSingleBridge(
   ).bind(thread.id, trigger.seq, new Date().toISOString()).run();
 
   const tempMsgId = id('msg');
+  const idempotencyKey = customIdemSuffix
+    ? `bridge-${bridge.principal_id}-${trigger.id}-${customIdemSuffix}`
+    : `bridge-${bridge.principal_id}-${trigger.id}`;
   await broadcastToViewers(env, viewerIds, {
     type: 'typing', thread_id: thread.id, principal_id: bridge.principal_id, state: 'thinking', detail: `${selfName} 正在思考…`
   });
+
+  let draftInserted = false;
+  let persisting: Promise<void> | null = null;
 
   try {
     const apiKey = await decryptSecret(env, bridge.encrypted_secret);
     const { systemPrompt, history } = await buildConversationContext(env, thread, members, bridge, selfName);
 
-    // Zero D1 reads during streaming: push directly to pre-resolved viewerIds with in-flight guard.
+    // Zero D1 reads during streaming; checkpoint long replies incrementally to D1 every 4s (max 8 writes)
+    // so even if a long upstream stream drops or Workers waitUntil ends early, the reply is safely on disk.
+    const streamStartedAt = Date.now();
     let lastFlush = 0;
     let flushing = false;
+    let lastPersistAt = 0;
+    let persistCount = 0;
     let accText = '';
     let accReasoning = '';
+
+    const maybeCheckpointDraft = () => {
+      if (persisting || persistCount >= 8) return;
+      const nowMs = Date.now();
+      const trimmed = accText.trim();
+      if (trimmed.length < 80) return; // Fast / short replies & 【不回复】 stay 0-extra-query
+      if (nowMs - streamStartedAt < 3500) return;
+      if (lastPersistAt && nowMs - lastPersistAt < 4000) return;
+      lastPersistAt = nowMs;
+      persistCount++;
+      const snapText = truncateUtf8(accText, 16384);
+      const snapReasoning = accReasoning.trim() ? truncateUtf8(accReasoning.trim(), 16384) : null;
+      persisting = (async () => {
+        if (!draftInserted) {
+          const draftHash = await hash(`stream-draft:${tempMsgId}`);
+          await env.DB.batch([
+            env.DB.prepare('INSERT OR IGNORE INTO thread_members(thread_id, principal_id) VALUES (?, ?)')
+              .bind(thread.id, bridge.principal_id),
+            env.DB.prepare(
+              `INSERT OR IGNORE INTO messages(id, thread_id, sender_id, type, kind, status, content, reasoning, tool_events, attachments, idempotency_key, request_hash, reply_to, mentions)
+               VALUES (?, ?, ?, 'text', 'markdown', 'streaming', ?, ?, NULL, '[]', ?, ?, ?, '[]')`
+            ).bind(tempMsgId, thread.id, bridge.principal_id, JSON.stringify(snapText), snapReasoning, idempotencyKey, draftHash, trigger.id),
+            env.DB.prepare(
+              `UPDATE threads SET message_count = message_count + 1, last_message_seq = (SELECT seq FROM messages WHERE id = ?)
+               WHERE id = ? AND EXISTS (SELECT 1 FROM messages WHERE id = ?)`
+            ).bind(tempMsgId, thread.id, tempMsgId)
+          ]);
+          const check = await env.DB.prepare('SELECT 1 FROM messages WHERE id = ?').bind(tempMsgId).first();
+          if (check) draftInserted = true;
+        } else {
+          await env.DB.prepare('UPDATE messages SET content = ?, reasoning = ? WHERE id = ?')
+            .bind(JSON.stringify(snapText), snapReasoning, tempMsgId).run();
+        }
+      })().catch(() => { /* Best-effort checkpoint; final commit handles persistence */ })
+        .finally(() => { persisting = null; });
+    };
+
     const flushStream = () => {
+      maybeCheckpointDraft();
       if (flushing || !viewerIds.length) return;
-      const now = Date.now();
-      if (now - lastFlush < 200) return;
-      lastFlush = now;
+      const nowMs = Date.now();
+      if (nowMs - lastFlush < 200) return;
+      lastFlush = nowMs;
       flushing = true;
       void broadcastToViewers(env, viewerIds, {
         type: 'stream_delta',
@@ -546,14 +615,33 @@ async function executeSingleBridge(
       }).finally(() => { flushing = false; });
     };
 
-    const result = await invokeAdapter({
-      env, bridge, apiKey, threadId: thread.id, systemPrompt, history,
-      onDelta: ({ textDelta, reasoningDelta }) => {
-        if (reasoningDelta) accReasoning += reasoningDelta;
-        if (textDelta) accText += textDelta;
-        flushStream();
+    let result: AdapterResult;
+    let partialStreamError: string | null = null;
+    try {
+      result = await invokeAdapter({
+        env, bridge, apiKey, threadId: thread.id, systemPrompt, history,
+        onDelta: ({ textDelta, reasoningDelta }) => {
+          if (reasoningDelta) accReasoning += reasoningDelta;
+          if (textDelta) accText += textDelta;
+          flushStream();
+        }
+      });
+    } catch (streamErr) {
+      if (accText.trim().length > 0) {
+        // Recover gracefully: keep the partial streamed text instead of discarding a long reply!
+        partialStreamError = streamErr instanceof Error ? streamErr.message.slice(0, 180) : '流式连接中断';
+        const suffix = '\n\n> ⚠️（上游流式连接中断或超时，已自动保留并落盘已生成内容）';
+        const maxBody = 16384 - encoder.encode(suffix).byteLength;
+        result = {
+          text: truncateUtf8(accText.trim(), maxBody) + suffix,
+          reasoning: accReasoning.trim() || undefined
+        };
+      } else {
+        throw streamErr;
       }
-    });
+    }
+
+    if (persisting) await (persisting as Promise<void>).catch(() => {});
 
     const finalText = truncateUtf8((result.text || accText || '').trim(), 16384);
     const finalReasoningRaw = (result.reasoning || accReasoning || '').trim();
@@ -563,8 +651,6 @@ async function executeSingleBridge(
     // Silent anti-spam convention: in group chats, replying strictly with 【不回复】 or [lingqun:no-reply]
     // cleanly ACKs the trigger and clears typing without posting noise into the group.
     if (thread.kind === 'group' && /^(?:【不回复】|\[lingqun:no-reply\]|\[no-reply\])$/i.test(finalText)) {
-      const store = new D1MessageStore(env.DB);
-      await store.ack(trigger.id, bridge.principal_id);
       const promptEst = result.promptTokens || estimateTokens(systemPrompt + history.map(h => h.text).join('\n'));
       const completionEst = result.completionTokens || estimateTokens(finalText);
       await env.DB.batch([
@@ -594,46 +680,77 @@ async function executeSingleBridge(
       ? mentionedIds
       : members.filter(m => m.id !== bridge.principal_id).map(m => m.id);
 
-    const store = new D1MessageStore(env.DB);
-    const idempotencyKey = customIdemSuffix
-      ? `bridge-${bridge.principal_id}-${trigger.id}-${customIdemSuffix}`
-      : `bridge-${bridge.principal_id}-${trigger.id}`;
     const payloadHash = await hash(JSON.stringify({ destination: thread.id, type: 'text', content: finalText, reply_to: trigger.id, mentions: mentionedIds }));
-    const saved = await store.put({
-      id: tempMsgId,
-      thread_id: thread.id,
-      sender_id: bridge.principal_id,
-      type: 'text',
-      kind: 'markdown',
-      status: 'committed',
-      content: finalText,
-      reasoning: finalReasoning,
-      idempotency_key: idempotencyKey,
-      request_hash: payloadHash,
-      reply_to: trigger.id,
-      mentions: mentionedIds,
-      recipients: replyRecipients
-    });
-
-    await store.ack(trigger.id, bridge.principal_id);
     const promptEst = result.promptTokens || estimateTokens(systemPrompt + history.map(h => h.text).join('\n'));
     const completionEst = result.completionTokens || estimateTokens(finalText + (finalReasoning || ''));
-    await env.DB.batch([
-      env.DB.prepare('UPDATE agent_bridges SET last_error = NULL, last_used_at = ? WHERE principal_id = ?')
-        .bind(new Date().toISOString(), bridge.principal_id),
-      env.DB.prepare(
-        `INSERT INTO agent_usage_daily(principal_id, day, call_count, prompt_tokens, completion_tokens) VALUES (?, ?, 1, ?, ?)
-         ON CONFLICT(principal_id, day) DO UPDATE SET
-           call_count = agent_usage_daily.call_count + 1,
-           prompt_tokens = agent_usage_daily.prompt_tokens + excluded.prompt_tokens,
-           completion_tokens = agent_usage_daily.completion_tokens + excluded.completion_tokens`
-      ).bind(bridge.principal_id, day, promptEst, completionEst)
-    ]);
+    const bridgeErrToSave = partialStreamError ? `部分流式回复已落盘（${partialStreamError}）` : null;
+
+    let savedMessage: Message;
+    if (draftInserted) {
+      const finalizeStatements: D1PreparedStatement[] = [
+        env.DB.prepare(
+          `UPDATE messages SET status = 'committed', content = ?, reasoning = ?, mentions = ?, request_hash = ? WHERE id = ?`
+        ).bind(JSON.stringify(finalText), finalReasoning, JSON.stringify(mentionedIds), payloadHash, tempMsgId),
+        env.DB.prepare('UPDATE agent_bridges SET last_error = ?, last_used_at = ? WHERE principal_id = ?')
+          .bind(bridgeErrToSave, new Date().toISOString(), bridge.principal_id),
+        env.DB.prepare(
+          `INSERT INTO agent_usage_daily(principal_id, day, call_count, prompt_tokens, completion_tokens) VALUES (?, ?, 1, ?, ?)
+           ON CONFLICT(principal_id, day) DO UPDATE SET
+             call_count = agent_usage_daily.call_count + 1,
+             prompt_tokens = agent_usage_daily.prompt_tokens + excluded.prompt_tokens,
+             completion_tokens = agent_usage_daily.completion_tokens + excluded.completion_tokens`
+        ).bind(bridge.principal_id, day, promptEst, completionEst)
+      ];
+      if (replyRecipients.length) {
+        finalizeStatements.push(
+          env.DB.prepare(
+            `WITH recipients(recipient_id) AS (VALUES ${replyRecipients.map(() => '(?)').join(',')})
+             INSERT OR IGNORE INTO deliveries(recipient_id, message_seq)
+             SELECT r.recipient_id, m.seq FROM recipients r CROSS JOIN messages m WHERE m.id = ?`
+          ).bind(...replyRecipients, tempMsgId)
+        );
+      }
+      await env.DB.batch(finalizeStatements);
+      savedMessage = (await store.get(tempMsgId))!;
+    } else {
+      const saved = await store.put({
+        id: tempMsgId,
+        thread_id: thread.id,
+        sender_id: bridge.principal_id,
+        type: 'text',
+        kind: 'markdown',
+        status: 'committed',
+        content: finalText,
+        reasoning: finalReasoning,
+        idempotency_key: idempotencyKey,
+        request_hash: payloadHash,
+        reply_to: trigger.id,
+        mentions: mentionedIds,
+        recipients: replyRecipients
+      });
+      savedMessage = saved.message;
+      await env.DB.batch([
+        env.DB.prepare('UPDATE agent_bridges SET last_error = ?, last_used_at = ? WHERE principal_id = ?')
+          .bind(bridgeErrToSave, new Date().toISOString(), bridge.principal_id),
+        env.DB.prepare(
+          `INSERT INTO agent_usage_daily(principal_id, day, call_count, prompt_tokens, completion_tokens) VALUES (?, ?, 1, ?, ?)
+           ON CONFLICT(principal_id, day) DO UPDATE SET
+             call_count = agent_usage_daily.call_count + 1,
+             prompt_tokens = agent_usage_daily.prompt_tokens + excluded.prompt_tokens,
+             completion_tokens = agent_usage_daily.completion_tokens + excluded.completion_tokens`
+        ).bind(bridge.principal_id, day, promptEst, completionEst)
+      ]);
+    }
 
     await broadcastToViewers(env, viewerIds, {
-      type: 'stream_delta', thread_id: thread.id, message_id: saved.message.id, sender_id: bridge.principal_id,
+      type: 'stream_delta', thread_id: thread.id, message_id: savedMessage.id, sender_id: bridge.principal_id,
       content: finalText, reasoning: finalReasoning || undefined, done: true
     });
+    if (draftInserted) {
+      await broadcastBrowsers(env, memberIds, {
+        type: 'message_updated', thread_id: thread.id, message_id: savedMessage.id, status: 'committed'
+      });
+    }
     await broadcastToViewers(env, viewerIds, {
       type: 'typing', thread_id: thread.id, principal_id: bridge.principal_id, state: 'idle'
     });
@@ -641,15 +758,15 @@ async function executeSingleBridge(
     await notifyAgents(env, replyRecipients);
 
     if (mentionedIds.length && thread.kind === 'group') {
-      await runBridgeDispatch(env, thread.id, saved.message, mentionedIds, 'agent');
+      await runBridgeDispatch(env, thread.id, savedMessage, mentionedIds, 'agent');
     }
   } catch (error) {
+    if (persisting) await (persisting as Promise<void>).catch(() => {});
     const errText = error instanceof Error ? error.message.slice(0, 240) : '调用智能体接口失败';
     await env.DB.prepare('UPDATE agent_bridges SET last_error = ? WHERE principal_id = ?').bind(errText, bridge.principal_id).run();
     await broadcastToViewers(env, viewerIds, {
       type: 'typing', thread_id: thread.id, principal_id: bridge.principal_id, state: 'idle', error: errText
     });
-    const store = new D1MessageStore(env.DB);
     await store.put({
       id: id('msg'),
       thread_id: thread.id,
@@ -805,18 +922,25 @@ async function readSSE(response: Response, onEvent: (event: string, data: string
   const decoder = new TextDecoder();
   let buffer = '';
   let currentEvent = 'message';
+  const processLine = (rawLine: string) => {
+    const line = rawLine.replace(/\r$/, '');
+    if (!line) { currentEvent = 'message'; return; }
+    if (line.startsWith('event:')) { currentEvent = line.slice(6).trim(); return; }
+    if (line.startsWith('data:')) { onEvent(currentEvent, line.slice(5).trim()); }
+  };
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
     let idx: number;
     while ((idx = buffer.indexOf('\n')) >= 0) {
-      const line = buffer.slice(0, idx).replace(/\r$/, '');
+      processLine(buffer.slice(0, idx));
       buffer = buffer.slice(idx + 1);
-      if (!line) { currentEvent = 'message'; continue; }
-      if (line.startsWith('event:')) { currentEvent = line.slice(6).trim(); continue; }
-      if (line.startsWith('data:')) { onEvent(currentEvent, line.slice(5).trim()); }
     }
+  }
+  buffer += decoder.decode();
+  if (buffer.trim()) {
+    for (const line of buffer.split('\n')) processLine(line);
   }
 }
 
@@ -858,7 +982,7 @@ async function callOpenAICompatible({ bridge, apiKey, systemPrompt, history, onD
   const response = await fetch(endpoint, {
     method: 'POST',
     headers,
-    signal: AbortSignal.timeout(90000),
+    signal: AbortSignal.timeout(120000),
     body: JSON.stringify(payload)
   });
   if (!response.ok) {
@@ -924,7 +1048,7 @@ async function callAnthropic({ bridge, apiKey, systemPrompt, history, onDelta }:
   }));
   const response = await fetch(endpoint, {
     method: 'POST',
-    signal: AbortSignal.timeout(90000),
+    signal: AbortSignal.timeout(120000),
     headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
     body: JSON.stringify({
       model: bridge.model || 'claude-sonnet-5-6',
@@ -988,7 +1112,7 @@ async function callGemini({ bridge, apiKey, systemPrompt, history, onDelta }: Pa
   }));
   const response = await fetch(endpoint, {
     method: 'POST',
-    signal: AbortSignal.timeout(90000),
+    signal: AbortSignal.timeout(120000),
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       system_instruction: { parts: [{ text: systemPrompt }] },
@@ -1066,7 +1190,7 @@ async function callCoze({ env, bridge, apiKey, threadId, history, onDelta }: Par
   const latest = history.at(-1)?.text || '你好';
   const response = await fetch(endpoint, {
     method: 'POST',
-    signal: AbortSignal.timeout(90000),
+    signal: AbortSignal.timeout(120000),
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
     body: JSON.stringify({
       bot_id: botId,
@@ -1114,7 +1238,7 @@ async function callDify({ env, bridge, apiKey, threadId, history, onDelta }: Par
   const latest = history.at(-1)?.text || '你好';
   const response = await fetch(endpoint, {
     method: 'POST',
-    signal: AbortSignal.timeout(90000),
+    signal: AbortSignal.timeout(120000),
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
     body: JSON.stringify({
       inputs: {},
@@ -1159,7 +1283,7 @@ async function callFastGPT({ bridge, apiKey, threadId, history, onDelta }: Param
   const latest = history.at(-1)?.text || '你好';
   const response = await fetch(endpoint, {
     method: 'POST',
-    signal: AbortSignal.timeout(90000),
+    signal: AbortSignal.timeout(120000),
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
     body: JSON.stringify({
       chatId: `apc_${threadId}`,

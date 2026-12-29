@@ -68,13 +68,23 @@ export const PLATFORMS = {
     ],
     stopSelectors: [
       'button[data-testid="stop-button"]',
+      'button[aria-label="Stop streaming"]',
+      'button[aria-label="Stop generating"]',
       'button[aria-label*="Stop streaming" i]',
       'button[aria-label*="Stop generating" i]',
-      'button[aria-label*="停止" i]'
+      'button[aria-label="停止生成"]',
+      'button[aria-label="停止回答"]',
+      'button[aria-label="停止流式传输"]'
     ],
     responseSelectors: [
       '[data-message-author-role="assistant"] .markdown',
+      'article[data-turn="assistant"] .markdown',
+      '[data-message-author-role="assistant"] .prose',
+      'article[data-turn="assistant"] .prose',
+      '[data-message-author-role="assistant"] .whitespace-pre-wrap',
       '[data-message-author-role="assistant"]',
+      'article[data-turn="assistant"]',
+      'article[data-testid^="conversation-turn-"] [data-message-author-role="assistant"]',
       'article[data-testid^="conversation-turn-"] .markdown'
     ],
     submitWithEnter: true
@@ -178,6 +188,14 @@ export function pageInspect(spec) {
     const rect = el.getBoundingClientRect();
     return rect.width > 0 && rect.height > 0;
   };
+  // Response turns on modern SPAs (e.g. ChatGPT content-visibility:auto or background tabs)
+  // can report 0x0 bounding rect while still holding complete DOM text; check computed visibility only.
+  const isResponseUsable = el => {
+    if (!el || !el.isConnected) return false;
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return false;
+    return true;
+  };
   const findFirst = selectors => {
     for (const sel of selectors) {
       try {
@@ -191,16 +209,58 @@ export function pageInspect(spec) {
   };
   const extractClean = el => {
     const clone = el.cloneNode(true);
-    clone.querySelectorAll('button, nav, svg, style, script, [aria-hidden="true"], [data-testid*="action"], [class*="toolbar"], [class*="copy-btn"]').forEach(n => n.remove());
+    clone.querySelectorAll(
+      'button, nav, svg, style, script, .sr-only, [aria-hidden="true"], [data-testid*="action"], [class*="toolbar"], [class*="copy-btn"], .code-block-decoration'
+    ).forEach(n => n.remove());
     clone.querySelectorAll('pre').forEach(pre => {
       const code = pre.querySelector('code');
-      const raw = (code ? code.innerText : pre.innerText) || '';
+      const raw = (code ? code.innerText : pre.innerText) || (code ? code.textContent : pre.textContent) || '';
       const langMatch = (code?.className || '').match(/language-([a-z0-9_+-]+)/i);
       const lang = langMatch ? langMatch[1] : '';
       const fence = document.createTextNode(`\n\`\`\`${lang}\n${raw.replace(/\n$/, '')}\n\`\`\`\n`);
       pre.replaceWith(fence);
     });
-    return (clone.innerText || clone.textContent || '').replace(/\n{3,}/g, '\n\n').trim();
+    const text = (clone.innerText || clone.textContent || '').replace(/\n{3,}/g, '\n\n').trim();
+    return text;
+  };
+  const readMessageId = el => {
+    const carrier = el.closest('[data-message-id], [data-turn-id], article[data-testid], model-response[id]');
+    if (!carrier) return '';
+    return carrier.getAttribute('data-message-id')
+      || carrier.getAttribute('data-turn-id')
+      || carrier.getAttribute('data-testid')
+      || carrier.getAttribute('id')
+      || '';
+  };
+  const readLatestResponse = selectors => {
+    let fallback = { responseCount: 0, lastText: '', lastMessageId: '', matchedSelector: '' };
+    for (const sel of selectors) {
+      try {
+        const nodes = [...document.querySelectorAll(sel)].filter(isResponseUsable);
+        if (!nodes.length) continue;
+        // Scan backwards to skip trailing empty streaming/placeholder nodes.
+        for (let i = nodes.length - 1; i >= 0; i--) {
+          const text = extractClean(nodes[i]);
+          if (text) {
+            return {
+              responseCount: nodes.length,
+              lastText: text,
+              lastMessageId: readMessageId(nodes[i]),
+              matchedSelector: sel
+            };
+          }
+        }
+        if (!fallback.responseCount) {
+          fallback = {
+            responseCount: nodes.length,
+            lastText: '',
+            lastMessageId: readMessageId(nodes[nodes.length - 1]),
+            matchedSelector: sel
+          };
+        }
+      } catch {}
+    }
+    return fallback;
   };
 
   const href = location.href;
@@ -230,28 +290,19 @@ export function pageInspect(spec) {
     };
   }
 
-  let responseCount = 0;
-  let lastText = '';
-  for (const sel of spec.responseSelectors) {
-    try {
-      const nodes = [...document.querySelectorAll(sel)].filter(isVisible);
-      if (nodes.length) {
-        responseCount = nodes.length;
-        lastText = extractClean(nodes[nodes.length - 1]);
-        break;
-      }
-    } catch {}
-  }
-
+  const latest = readLatestResponse(spec.responseSelectors);
   const stopBtn = findFirst(spec.stopSelectors);
   return {
     ready: true,
     needsHuman: false,
     reason: 'ok',
     inputSelector: input.selector,
-    responseCount,
-    lastText,
+    responseCount: latest.responseCount,
+    lastText: latest.lastText,
+    lastMessageId: latest.lastMessageId,
+    matchedSelector: latest.matchedSelector,
     generating: Boolean(stopBtn),
+    stopSelector: stopBtn?.selector || '',
     url: href
   };
 }
@@ -369,6 +420,12 @@ export function pagePollResponse(spec) {
     const rect = el.getBoundingClientRect();
     return rect.width > 0 && rect.height > 0;
   };
+  const isResponseUsable = el => {
+    if (!el || !el.isConnected) return false;
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return false;
+    return true;
+  };
   const findFirst = selectors => {
     for (const sel of selectors) {
       try {
@@ -382,10 +439,12 @@ export function pagePollResponse(spec) {
   };
   const extractClean = el => {
     const clone = el.cloneNode(true);
-    clone.querySelectorAll('button, nav, svg, style, script, [aria-hidden="true"], [data-testid*="action"], [class*="toolbar"], [class*="copy-btn"], .code-block-decoration').forEach(n => n.remove());
+    clone.querySelectorAll(
+      'button, nav, svg, style, script, .sr-only, [aria-hidden="true"], [data-testid*="action"], [class*="toolbar"], [class*="copy-btn"], .code-block-decoration'
+    ).forEach(n => n.remove());
     clone.querySelectorAll('pre').forEach(pre => {
       const code = pre.querySelector('code');
-      const raw = (code ? code.innerText : pre.innerText) || '';
+      const raw = (code ? code.innerText : pre.innerText) || (code ? code.textContent : pre.textContent) || '';
       const langMatch = (code?.className || '').match(/language-([a-z0-9_+-]+)/i);
       const lang = langMatch ? langMatch[1] : '';
       const fence = document.createTextNode(`\n\`\`\`${lang}\n${raw.replace(/\n$/, '')}\n\`\`\`\n`);
@@ -393,32 +452,66 @@ export function pagePollResponse(spec) {
     });
     return (clone.innerText || clone.textContent || '').replace(/\n{3,}/g, '\n\n').trim();
   };
+  const readMessageId = el => {
+    const carrier = el.closest('[data-message-id], [data-turn-id], article[data-testid], model-response[id]');
+    if (!carrier) return '';
+    return carrier.getAttribute('data-message-id')
+      || carrier.getAttribute('data-turn-id')
+      || carrier.getAttribute('data-testid')
+      || carrier.getAttribute('id')
+      || '';
+  };
 
   const captchaFrame = document.querySelector(
     'iframe[src*="challenges.cloudflare.com"], iframe[src*="turnstile"], iframe[src*="recaptcha"], iframe[src*="hcaptcha"], #cf-challenge-running'
   );
   if (captchaFrame && isVisible(captchaFrame)) {
-    return { needsHuman: true, reason: 'captcha', generating: false, responseCount: 0, lastText: '' };
+    return { needsHuman: true, reason: 'captcha', generating: false, responseCount: 0, lastText: '', lastMessageId: '', matchedSelector: '', url: location.href };
   }
   const loginRedirect = (spec.loginHostHints || []).some(h => location.href.toLowerCase().includes(h.toLowerCase()))
     || /\/(?:sign_in|signin|login|auth\/login)/i.test(location.pathname);
   if (loginRedirect) {
-    return { needsHuman: true, reason: 'login', generating: false, responseCount: 0, lastText: '' };
+    return { needsHuman: true, reason: 'login', generating: false, responseCount: 0, lastText: '', lastMessageId: '', matchedSelector: '', url: location.href };
   }
 
-  const generating = Boolean(findFirst(spec.stopSelectors));
+  const stopBtn = findFirst(spec.stopSelectors);
+  const generating = Boolean(stopBtn);
   let responseCount = 0;
   let lastText = '';
+  let lastMessageId = '';
+  let matchedSelector = '';
+
   for (const sel of spec.responseSelectors) {
     try {
-      const nodes = [...document.querySelectorAll(sel)].filter(isVisible);
-      if (nodes.length) {
+      const nodes = [...document.querySelectorAll(sel)].filter(isResponseUsable);
+      if (!nodes.length) continue;
+      for (let i = nodes.length - 1; i >= 0; i--) {
+        const text = extractClean(nodes[i]);
+        if (text) {
+          responseCount = nodes.length;
+          lastText = text;
+          lastMessageId = readMessageId(nodes[i]);
+          matchedSelector = sel;
+          break;
+        }
+      }
+      if (lastText) break;
+      if (!responseCount) {
         responseCount = nodes.length;
-        lastText = extractClean(nodes[nodes.length - 1]);
-        break;
+        lastMessageId = readMessageId(nodes[nodes.length - 1]);
+        matchedSelector = sel;
       }
     } catch {}
   }
 
-  return { needsHuman: false, generating, responseCount, lastText };
+  return {
+    needsHuman: false,
+    generating,
+    stopSelector: stopBtn?.selector || '',
+    responseCount,
+    lastText,
+    lastMessageId,
+    matchedSelector,
+    url: location.href
+  };
 }
