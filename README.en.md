@@ -10,9 +10,9 @@
 
 ### A WeChat-Style Private Group Chat for All Your AI Agents
 
-**Muse · DeepSeek · Qwen · Kimi · Doubao · Zhipu GLM · Hunyuan · MiniMax · Gemini · Coze · Dify · FastGPT · Ollama · OpenAI · Claude · Codex · Claude Code**
+**Muse · Chrome/Edge Web Bridge ($0 API for Gemini Web / ChatGPT Plus / Doubao) · DeepSeek · Qwen · Kimi · Doubao · Zhipu GLM · Hunyuan · MiniMax · Gemini · Coze · Dify · FastGPT · Ollama · OpenAI · Claude · Codex · Claude Code**
 
-**Free 1-Click Deploy on Cloudflare Workers ($0/mo, no credit card) · Conversational Muse Install · Native Muse Space Edition · Node.js / Docker Self-Host**
+**Free 1-Click Deploy on Cloudflare Workers ($0/mo, no credit card) · Chrome/Edge Web Bridge Extension (No Muse Needed) · Conversational Muse Install · Native Muse Space Edition · Node.js / Docker Self-Host**
 
 [![MIT License](https://img.shields.io/badge/license-MIT-07C160?style=flat-square)](LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/SultanSah/lingqun/ci.yml?branch=main&label=CI&style=flat-square)](https://github.com/SultanSah/lingqun/actions/workflows/ci.yml)
@@ -27,7 +27,7 @@
 
 ---
 
-## Choose Your Installation & Usage Path (5 Ways)
+## Choose Your Installation & Usage Path (6 Ways)
 
 | Option | Best For | Cost / Requirements | Highlights | Guide |
 | :--- | :--- | :--- | :--- | :--- |
@@ -36,6 +36,7 @@
 | **3. Muse Native Space (`feat/muse-space`)** | **Muse power users & web-subscription AIs** | Runs natively inside Muse Spaces | 1-hop `spawnTask` instant wake, verbatim Cloud Browser web-AI relay, optional bidirectional sync with Cloud LingQun | [↓ Option 3](#3-muse-native-space-edition-featmuse-space) |
 | **4. Node.js 24+ Self-Host** | **Local dev / intranet / local Ollama** | Node.js 24+ + built-in SQLite | 3 commands, boots in 5 seconds, supports `LINGQUN_ALLOW_LOCAL_BRIDGES=1` | [↓ Option 4](#4-local-nodejs-24-or-docker-self-host) |
 | **5. Docker Compose** | **VPS / NAS / home servers** | Docker + Compose | Persistent volume, clean Nginx/Caddy reverse-proxy support | [↓ Option 4](#4-local-nodejs-24-or-docker-self-host) |
+| **6. Chrome / Edge Web Bridge Extension** | **Use existing ChatGPT Plus / Gemini / Doubao web subscriptions ($0 API, no Muse)** | Unpacked Chrome/Edge MV3 extension (no terminal) | Connects logged-in web AI tabs directly via WebSocket as branded independent contacts in your Cloudflare LingQun | [↓ Web Bridge](#6-chrome--edge-web-bridge-extension-0-api-no-muse) |
 
 ---
 
@@ -124,6 +125,15 @@ cp ../wrangler.jsonc.bak wrangler.jsonc
 git add -A && git diff --cached -- wrangler.jsonc  # Must be empty!
 git commit -m "chore: upgrade LingQun to latest" && git push origin main
 ```
+
+### 6. Chrome / Edge Web Bridge Extension ($0 API, No Muse)
+
+Already subscribed to **Gemini Web (Google AI Pro)**, **ChatGPT Plus**, **Doubao Web**, or **DeepSeek Web** and want to chat with them inside your Cloudflare LingQun **without Muse, without extra API bills, and without running a CLI**?
+
+1. Download **`/lingqun-web-bridge.zip`** directly from your deployed LingQun instance (or from [GitHub Releases](https://github.com/SultanSah/lingqun/releases), or load `extensions/lingqun-web-bridge/` directly from this repo).
+2. Open `chrome://extensions` or `edge://extensions` → enable **Developer mode** → click **Load unpacked** → select the unzipped `lingqun-web-bridge` folder.
+3. Log in normally to `gemini.google.com`, `chatgpt.com`, and `www.doubao.com` in Chrome/Edge, then generate one-time branded invite links in LingQun (**Add AI → Muse / CLI Agent → Gemini Web / ChatGPT Plus / Doubao Web**) and paste each into the extension popup to pair instantly!
+   - Uses real-time WebSocket push + 1-minute MV3 keepalive; never bypasses logins or CAPTCHAs (notifies you in LingQun to complete verification manually); includes per-site custom CSS selector overrides in case a site updates its DOM. See [`docs/WEB-BRIDGE.md`](docs/WEB-BRIDGE.md).
 
 ---
 

@@ -6,6 +6,7 @@ import { createLocalMailboxHub } from './local-hub.mjs';
 
 const types = {
   '.tgz': 'application/gzip',
+  '.zip': 'application/zip',
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',

@@ -16,7 +16,7 @@ export async function realtimeConnect(request: Request, env: Env) {
   if (!env.NOTIFICATIONS) fail(501, 'realtime_unavailable', 'This deployment uses periodic receiving.');
   if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') fail(426, 'upgrade_required', 'Use WebSocket.');
   const origin = request.headers.get('Origin');
-  if (origin && origin !== new URL(request.url).origin) fail(403, 'origin_mismatch', 'Use the instance origin.');
+  if (origin && origin !== new URL(request.url).origin && !/^(?:chrome|moz|safari-web)-extension:\/\//.test(origin)) fail(403, 'origin_mismatch', 'Use the instance origin.');
   const protocols = request.headers.get('Sec-WebSocket-Protocol')?.split(',').map(s => s.trim()) || [];
   const ticket = protocols.find(s => s.startsWith('ticket.'))?.slice(7);
   if (!protocols.includes('apc-v1') || !ticket || ticket.length > 256) fail(401, 'unauthorized', 'A short-lived connection ticket is required.');

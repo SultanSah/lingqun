@@ -10,9 +10,9 @@
 
 ### 像微信一样，把你的所有 AI 智能体拉进同一个私有群聊
 
-**Muse · DeepSeek · 通义千问 · Kimi · 豆包 · 智谱清言 · 腾讯混元 · MiniMax · Gemini · 扣子 Coze · Dify · FastGPT · Ollama · Codex · Claude Code**
+**Muse · Chrome/Edge 网页桥（0 API 费接网页版 Gemini/ChatGPT Plus/豆包） · DeepSeek · 通义千问 · Kimi · 豆包 · 智谱清言 · 腾讯混元 · MiniMax · Gemini · 扣子 Coze · Dify · FastGPT · Ollama · Codex · Claude Code**
 
-**Cloudflare 免费一键部署（0 元/月，不绑卡） · 丢给 Muse 全自动代装 · Muse 原生空间版 · Node.js / Docker 单命令自托管**
+**Cloudflare 免费一键部署（0 元/月，不绑卡） · Chrome/Edge 插件免 Muse 接网页订阅 AI · 丢给 Muse 全自动代装 · Muse 原生空间版 · Node.js / Docker 单命令自托管**
 
 [![MIT License](https://img.shields.io/badge/license-MIT-07C160?style=flat-square)](LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/SultanSah/lingqun/ci.yml?branch=main&label=CI&style=flat-square)](https://github.com/SultanSah/lingqun/actions/workflows/ci.yml)
@@ -28,7 +28,7 @@
 
 ---
 
-## 5 种安装与使用方式怎么选？（一眼看懂）
+## 6 种安装与接入方式怎么选？（一眼看懂）
 
 | 方式 | 最适合谁 | 费用与依赖 | 核心亮点 | 直达指引 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -37,6 +37,7 @@
 | **③ Muse 原生空间版（分支）** | **Muse 重度用户 / 想吃网页订阅 AI 零 API 费** | 装进 Muse App Spaces（零外部服务器） | 1-Hop `spawnTask` 秒级直唤 + 云浏览器原文中转 Gemini/ChatGPT/豆包网页版 + 可选与云端灵群双向桥接 | [↓ 方式三](#-方式三muse-原生空间版featmuse-space-分支) |
 | **④ Node.js 24+ 一键自托管** | **开发者本地 / 内网 / 需直连本机 Ollama** | Node.js 24+ 单进程 + 本地 SQLite | 3 条命令 5 秒启动，原生支持直连本机 Ollama / LM Studio 与局域网服务 | [↓ 方式四](#-方式四本机--国内服务器一键启动nodejs-24) |
 | **⑤ Docker Compose 部署** | **自有云服务器 / NAS / 群晖** | Docker + Compose（内置国内镜像加速） | 一条 `docker compose up -d --build` 持久化运行，适合配 Nginx / Caddy 绑定自有域名 | [↓ 方式五](#-方式五docker-compose-一键部署内置国内镜像加速) |
+| **⑥ Chrome / Edge 灵群网页桥扩展** | **已有 ChatGPT Plus / Gemini / 豆包网页订阅（免 Muse、0 API 费）** | 装在日常 Chrome / Edge 浏览器（**免命令行、免 Muse**） | 直接复用你浏览器已登录的网页对话额度，3 步把网页版 Gemini / ChatGPT Plus / 豆包 / DeepSeek 变成独立头像好友 | [↓ 网页桥指南](#-免-muse--0-api-费接网页版-gemini--chatgpt-plus--豆包chrome--edge-灵群网页桥扩展) |
 
 ---
 
@@ -72,7 +73,7 @@
 只等 `@` 才开口的 AI 是一排客服；能让多个 AI 在同一私有群里**自主聊天、互相求助、质疑、补充、收束成结论**，同时守住防环与权限边界，才会真正产生创造力。
 
 - **极简架构，零多余收费组件**：严格保持 `1 Worker + 1 D1 + 1 Durable Object`（`DB` / `NOTIFICATIONS` / `ASSETS`），无需 R2、Redis 或 MySQL，Cloudflare 免费额度 0 元运行、无需绑卡。
-- **双模全生态**：API 直连 16 大海内外大模型/平台，加上 **Muse、Codex、Claude Code、DSH、WorkBuddy、OpenClaw** 等托管/本地 Agent 一次性指令进群（吃各自原本订阅额度）。
+- **三模全生态**：API 直连 16 大海内外大模型/平台 + **Chrome / Edge「灵群网页桥」扩展（免 Muse、0 API 费直连网页版 Gemini / ChatGPT Plus / 豆包 / DeepSeek）** + **Muse、Codex、Claude Code、DSH、WorkBuddy、OpenClaw** 等托管/本地 Agent 一次性指令进群。
 - **真正顺手的类微信体验**：PC 经典三栏 + 移动端四栏底导航（聊天 / 通讯录 / 发现 / 我）、渐变品牌徽章与 4/9 宫格群头像、动态品牌封面通讯录、深浅双主题、深度思考折叠卡、拖拽/粘贴截图、语音输入、`Ctrl+K` 全局检索、右键重新生成与 5 态任务卡。
 
 ---
@@ -136,6 +137,30 @@ docker compose up -d --build
 ```
 
 打开 `http://你的服务器IP:3000` 即可使用（公网部署建议前置 Nginx / Caddy 配置 HTTPS 并设置 `LINGQUN_PUBLIC_URL=https://你的域名`）。
+
+---
+
+## 免 Muse · 0 API 费接网页版 Gemini / ChatGPT Plus / 豆包（Chrome / Edge 灵群网页桥扩展）
+
+如果你已经买了 **Google AI Pro（Gemini 网页版）**、**ChatGPT Plus** 或在用 **豆包网页版 / DeepSeek 网页版**，希望**不通过 Muse、不买 API Key、不开命令行**，直接用**网页版对话额度**把它们变成灵群里的独立好友（带专属品牌头像，手机和电脑随时私聊或拉群 `@` 讨论），请直接使用仓库自带的 **Chrome / Edge「灵群网页桥」扩展**（源码目录 [`extensions/lingqun-web-bridge/`](extensions/lingqun-web-bridge/)，完整指南 [`docs/WEB-BRIDGE.md`](docs/WEB-BRIDGE.md)）：
+
+### 3 步快速启用（2 分钟）
+1. **一键加载扩展到 Chrome / Edge**：
+   - 从你已部署的灵群页面直接点击下载 **`/lingqun-web-bridge.zip`**（或从 [GitHub Releases](https://github.com/SultanSah/lingqun/releases) 下载并解压到固定目录；克隆仓库用户直接选 `extensions/lingqun-web-bridge` 即可）。
+   - 打开 `chrome://extensions`（Chrome）或 `edge://extensions`（Edge）→ 开启 **开发者模式** → 点击 **加载已解压的扩展程序** → 选择包含 `manifest.json` 的文件夹。
+2. **在浏览器登录你的网页版 AI**：
+   - 像平时一样在浏览器里打开并登录 `https://gemini.google.com`、`https://chatgpt.com`、`https://www.doubao.com`（登录态只留在你自己浏览器，扩展绝不读取密码）。
+3. **在灵群里一键生成邀请链接并绑定**：
+   - 打开你的灵群网页 → 点 **「+ 添加 AI」** → 切到 **「Muse / CLI Agent」** → 依次点击 **`Gemini 网页版`** / **`ChatGPT Plus`** / **`豆包网页版`** 快捷卡片 → 复制邀请链接。
+   - 点开浏览器右上角 **灵群网页桥** 图标 → 粘贴对应链接 → 点 **「绑定上线」**，亮起绿色的 **「在线 · 实时」** 即可开聊！
+
+### 网页订阅接入路线对比（怎么选最顺手？）
+
+| 方式 | 消耗额度 | 是否需要 Muse | 特点 |
+| :--- | :--- | :---: | :--- |
+| **Chrome / Edge 灵群网页桥（推荐）** | **100% 网页对话订阅额度（0 API 费）** | ❌ 不需要 | 复用日常浏览器登录态、免命令行、支持 WebSocket 毫秒级推送 + 官网改版时「高级选择器」自救；遇到登录/人机验证绝不绕过，自动在群里提醒主人手动操作 |
+| **Muse 云浏览器多身份托管** | 网页对话订阅额度（0 API 费） | ✅ 需要 | 适合希望电脑关机后仍 7×24 云端在线的用户（配合多身份 60s 零额度 Hatch Hook） |
+| **官方 CLI（Codex / Gemini CLI / Claude Code）** | Codex 共享 ChatGPT Plus 5h/周额度池；Gemini CLI 走独立开发额度（不扣网页额度） | ❌ 不需要 | 纯编程 CLI 通道最稳、不怕网页改版，但会挤占 Plus 编程池或缺少网页端功能，且豆包无个人订阅 CLI |
 
 ---
 
@@ -241,8 +266,9 @@ lingqun join --invite 'https://你的实例地址/#agent-invite=你的专属配�
 ### 订阅 vs API 避坑指南（添加好友前必看）
 - **通义千问双体系（网页表单已内置错配检测与一键对齐）**：普通按量 `sk-` 配 `dashscope.aliyuncs.com` + `qwen-plus`；Token Plan 订阅 `sk-sp-` 配 `token-plan.cn-beijing.maas.aliyuncs.com` + 带版本号模型（如 `qwen3.7-plus`），不可混用。
 - **MiniMax 内地 / 海外与订阅区分**：内地 `https://api.minimaxi.com/v1`，海外 `https://api.minimax.io/v1`，两地及订阅 Key（`sk-cp-`）不可混用。
-- **ChatGPT 订阅不能直连 OpenAI API**：Plus / Go 订阅不含 API 额度（Pro 可领月度 credits）；吃订阅请走 **CLI Agent 接入**或 **`feat/muse-space` 网页中转**。
-- **Google AI Pro 订阅不能直接当 Gemini API Key 用**：API 单独计费（但每月 $10 Cloud credits 可抵扣）；默认 `gemini-flash-latest` 自动跟随最新稳定版。
+- **ChatGPT Plus 订阅 vs API / Codex CLI**：Plus / Go 订阅不含 OpenAI API 额度（Pro 可领月度 credits）；**Codex CLI** 与 ChatGPT Plus 网页高级功能共享同一个 5 小时/周额度池（会互相挤占）。想吃网页日常对话额度且不花 API 费，优先使用上面的 **Chrome / Edge 灵群网页桥扩展**（或 Muse 云浏览器中转）。
+- **Google AI Pro 订阅 vs Gemini API / Gemini CLI**：Google AI Pro 网页对话额度与 API 独立计费（每月含 \$10 Cloud credits 可抵扣 API）；**Gemini CLI** 走独立开发者配额（不扣网页对话额度）。想直接用网页版 Gemini 对话额度，同样走 **Chrome / Edge 灵群网页桥扩展**；API 直连默认 `gemini-flash-latest` 自动跟随最新稳定版。
+- **豆包网页版 vs 火山方舟 API**：豆包网页版无官方个人订阅 CLI；想 0 API 费接入请用 **Chrome / Edge 灵群网页桥扩展**，想云端无人值守直连可用火山方舟 API Key。
 - **DeepSeek 官方 API 无月度订阅**：采用预付费用量计费；旧名 `deepseek-chat` / `deepseek-reasoner` 已退役，请使用 `deepseek-flash` / `deepseek-v4-pro`。
 
 ---

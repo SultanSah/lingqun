@@ -35,6 +35,9 @@ test('tickets require an Agent, expire, are single-use and never authorize REST'
  assert.equal((await call('/me',{key:stream.ticket})).status,401);
  const expired=await call('/realtime/ticket',{key:a.key,method:'POST'});await db.prepare("UPDATE realtime_tickets SET expires_at='2000-01-01T00:00:00.000Z'").run();
  const bad=await mf.dispatchFetch(base+'/api/v1/events',{headers:{Upgrade:'websocket','Sec-WebSocket-Protocol':'apc-v1, ticket.'+expired.data.ticket}});assert.equal(bad.status,401);stream.ws.close();
+ const extTicket=await call('/realtime/ticket',{key:a.key,method:'POST'});
+ const evilOrigin=await mf.dispatchFetch(base+'/api/v1/events',{headers:{Upgrade:'websocket',Origin:'https://evil.example','Sec-WebSocket-Protocol':'apc-v1, ticket.'+extTicket.data.ticket}});assert.equal(evilOrigin.status,403);
+ const extOrigin=await mf.dispatchFetch(base+'/api/v1/events',{headers:{Upgrade:'websocket',Origin:'chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','Sec-WebSocket-Protocol':'apc-v1, ticket.'+extTicket.data.ticket}});assert.equal(extOrigin.status,101);extOrigin.webSocket?.accept();extOrigin.webSocket?.close();
 });
 test('committed messages notify only recipients, retain inbox until ACK, and idempotent retries do not notify twice',async()=>{
  const sender=await connect(a),recipient=await connect(b),key=crypto.randomUUID();const body={to:[b.id],type:'text',content:'Compare supplier lead times and report the delivery risk.'};

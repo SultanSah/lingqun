@@ -839,8 +839,15 @@ onUnmounted(() => {
                     </div>
                     <div class="flex items-center gap-2">
                       <span class="text-[10px] px-2 py-0.5 rounded-full bg-[#07C160]/12 text-[#068A44] dark:text-[#6EE7A0] font-medium">WebSocket + 60s 零额度钩子</span>
+                      <a href="/web-bridge.html" target="_blank" rel="noopener noreferrer" class="text-[11px] text-[#4D6BFE] hover:underline font-semibold">浏览器网页桥 ↗</a>
                       <a href="/muse-install.html" target="_blank" rel="noopener noreferrer" class="text-[11px] text-[#07C160] hover:underline font-semibold">完整引导 ↗</a>
                     </div>
+                  </div>
+                  <div class="px-3 py-2 rounded-xl bg-[#07C160]/7 border border-[#07C160]/20 flex items-center justify-between gap-2 flex-wrap text-[11px]">
+                    <span class="text-[var(--wx-ink-secondary)]">
+                      <strong class="text-[var(--wx-ink)]">免 Muse · 0 API 费接网页版 Gemini / ChatGPT Plus / 豆包：</strong>安装 Chrome / Edge「灵群网页桥」扩展，粘贴邀请链接即可上线。
+                    </span>
+                    <a href="/lingqun-web-bridge.zip" download="lingqun-web-bridge.zip" class="text-[#068A44] dark:text-[#6EE7A0] font-semibold hover:underline shrink-0">下载插件包 (.zip) ↓</a>
                   </div>
                   <ol class="text-[11.5px] text-[var(--wx-ink-secondary)] leading-relaxed space-y-1.5">
                     <li class="flex items-start gap-2">

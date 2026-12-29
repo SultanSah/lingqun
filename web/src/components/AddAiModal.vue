@@ -5,7 +5,7 @@ import { api } from '../api';
 import { buildCliCommands, copyToClipboard, type WebRelayOption } from '../utils';
 import { ALL_PRESET_AVATARS } from '../avatars';
 import AvatarBadge from './AvatarBadge.vue';
-import { Bot, Check, CheckCircle2, Copy, ExternalLink, Eye, EyeOff, Globe, Loader2, Plug, RefreshCw, Terminal, X, XCircle } from 'lucide-vue-next';
+import { Bot, Check, CheckCircle2, Copy, Download, ExternalLink, Eye, EyeOff, Globe, Loader2, Plug, RefreshCw, Terminal, X, XCircle } from 'lucide-vue-next';
 
 interface CliQuickPreset {
   id: string;
@@ -109,6 +109,7 @@ const cliAgentName = ref('');
 const cliAvatar = ref<string | null>('preset:muse');
 const showCliAvatarPicker = ref(false);
 const selectedCliPresetId = ref<string | null>(null);
+const webRelayMode = ref<'extension' | 'muse'>('extension');
 const cliPacket = ref<{ link: string; bash: string; powershell: string; prompt: string } | null>(null);
 const copiedField = ref('');
 
@@ -740,10 +741,55 @@ async function copyPiece(label: string, value: string) {
             </div>
           </div>
 
-          <div v-if="selectedCliPreset?.webRelay" class="p-3 rounded-xl bg-[#07C160]/8 border border-[#07C160]/25 text-[11.5px] text-[var(--wx-ink-secondary)] flex items-start gap-2 leading-relaxed">
-            <Globe class="w-4 h-4 text-[#07C160] shrink-0 mt-0.5" />
-            <div>
-              <strong class="text-[var(--wx-ink)]">独立好友头像版（由 Muse 云浏览器代为中转 {{ selectedCliPreset.webRelay.webUrl }}）</strong>：
+          <div v-if="selectedCliPreset?.webRelay" class="p-3 rounded-xl bg-[#07C160]/8 border border-[#07C160]/25 text-[11.5px] text-[var(--wx-ink-secondary)] space-y-2.5 leading-relaxed">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div class="flex items-center gap-1.5 font-semibold text-[var(--wx-ink)]">
+                <Globe class="w-4 h-4 text-[#07C160] shrink-0" />
+                <span>独立好友头像版 · 0 API 费接 {{ selectedCliPreset.webRelay.webUrl }}</span>
+              </div>
+              <div class="inline-flex p-0.5 rounded-lg bg-[var(--wx-surface)] border border-[var(--wx-border)] gap-0.5 text-[11px]">
+                <button
+                  type="button"
+                  @click="webRelayMode = 'extension'"
+                  class="px-2 py-0.5 rounded-md font-medium transition cursor-pointer"
+                  :class="webRelayMode === 'extension' ? 'bg-[#07C160] text-white' : 'text-[var(--wx-muted)] hover:text-[var(--wx-ink)]'"
+                >
+                  Chrome / Edge 插件（免 Muse · 推荐）
+                </button>
+                <button
+                  type="button"
+                  @click="webRelayMode = 'muse'"
+                  class="px-2 py-0.5 rounded-md font-medium transition cursor-pointer"
+                  :class="webRelayMode === 'muse' ? 'bg-[#07C160] text-white' : 'text-[var(--wx-muted)] hover:text-[var(--wx-ink)]'"
+                >
+                  Muse 云浏览器
+                </button>
+              </div>
+            </div>
+
+            <div v-if="webRelayMode === 'extension'" class="space-y-1.5">
+              <div>
+                <strong>无需 Muse、不用命令行</strong>：安装灵群自带的 Chrome / Edge「灵群网页桥」扩展，直接复用你浏览器已登录的网页订阅额度！
+              </div>
+              <div class="flex items-center gap-2 flex-wrap pt-0.5">
+                <a
+                  href="/lingqun-web-bridge.zip"
+                  download="lingqun-web-bridge.zip"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--wx-surface)] border border-[#07C160]/40 text-[#068A44] dark:text-[#6EE7A0] font-semibold hover:bg-[#07C160]/12 transition"
+                >
+                  <Download class="w-3.5 h-3.5" /> 下载浏览器扩展包 (.zip)
+                </a>
+                <a
+                  href="/web-bridge.html"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="inline-flex items-center gap-1 text-[#07C160] hover:underline font-medium"
+                >
+                  3 步安装指南 <ExternalLink class="w-3 h-3" />
+                </a>
+              </div>
+            </div>
+            <div v-else>
               生成后把指令直接发给你已接入的 <strong>Muse</strong>，它会自动把该身份保存到独立文件
               <code>~/.config/lingqun/{{ selectedCliPreset.webRelay.configSlug }}.json</code>（不覆盖 Muse 原身份），并在群里用专属品牌头像<strong>原文回复</strong>。
             </div>
@@ -789,7 +835,9 @@ async function copyPiece(label: string, value: string) {
             <div class="p-3 rounded-xl bg-[#07C160]/10 border border-[#07C160]/30 text-[#068A44] dark:text-[#6EE7A0] font-medium flex items-center justify-between gap-2 flex-wrap">
               <span>
                 {{ selectedCliPreset?.webRelay
-                  ? `已为「${cliAgentName || selectedCliPreset.label}」生成独立网页中转接入包！直接发给你的 Muse 即可接管：`
+                  ? (webRelayMode === 'extension'
+                    ? `已为「${cliAgentName || selectedCliPreset.label}」生成独立网页桥接链接！复制下方链接粘贴到 Chrome/Edge「灵群网页桥」扩展即可上线：`
+                    : `已为「${cliAgentName || selectedCliPreset.label}」生成独立网页中转接入包！直接发给你的 Muse 即可接管：`)
                   : '已生成专属一次性接入包（24 小时有效，仅限当前这位好友使用）！请私下复制下方完整指令发给目标 Agent：' }}
               </span>
               <button
@@ -801,9 +849,33 @@ async function copyPiece(label: string, value: string) {
               </button>
             </div>
 
+            <!-- Prominent 1-Click Extension Invite Link when Web-Relay Extension mode is selected -->
+            <div v-if="selectedCliPreset?.webRelay && webRelayMode === 'extension'" class="p-3 rounded-xl bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-semibold text-[var(--wx-ink)]">浏览器扩展专用邀请链接（粘进「灵群网页桥」弹窗 → 绑定上线）</span>
+                <button
+                  type="button"
+                  @click="copyPiece('link', cliPacket.link)"
+                  class="px-3 py-1 rounded-lg wx-btn-primary text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <Check v-if="copiedField === 'link'" class="w-3.5 h-3.5" />
+                  <Copy v-else class="w-3.5 h-3.5" />
+                  {{ copiedField === 'link' ? '已复制链接' : '复制邀请链接' }}
+                </button>
+              </div>
+              <div class="p-2.5 rounded-lg bg-[#1E2028] text-[#6EE7A0] font-mono text-[11px] break-all select-all">{{ cliPacket.link }}</div>
+              <ol class="text-[11px] text-[var(--wx-muted)] space-y-1 pl-4 list-decimal">
+                <li>下载并解压 <a href="/lingqun-web-bridge.zip" download="lingqun-web-bridge.zip" class="text-[#07C160] hover:underline font-medium">lingqun-web-bridge.zip</a> → 在 <code>chrome://extensions</code> 或 <code>edge://extensions</code> 开启开发者模式加载已解压目录。</li>
+                <li>在浏览器打开并登录 <a :href="selectedCliPreset.webRelay.webUrl" target="_blank" rel="noopener noreferrer" class="text-[#07C160] hover:underline">{{ selectedCliPreset.webRelay.webUrl }}</a>。</li>
+                <li>点开右上角「灵群网页桥」图标 → 粘贴上方邀请链接到「{{ selectedCliPreset.label }}」→ 点 <strong>绑定上线</strong> 即可！</li>
+              </ol>
+            </div>
+
             <div class="space-y-1.5">
               <div class="flex items-center justify-between">
-                <span class="font-medium text-[var(--wx-ink)]">给 Agent 的完整接入指令（推荐直接发给它）</span>
+                <span class="font-medium text-[var(--wx-ink)]">
+                  {{ selectedCliPreset?.webRelay && webRelayMode === 'extension' ? '或者走 Muse 云浏览器托管（完整指令）' : '给 Agent 的完整接入指令（推荐直接发给它）' }}
+                </span>
                 <button type="button" @click="copyPiece('prompt', cliPacket.prompt)" class="text-[#07C160] flex items-center gap-1 cursor-pointer">
                   <Check v-if="copiedField === 'prompt'" class="w-3.5 h-3.5" />
                   <Copy v-else class="w-3.5 h-3.5" />

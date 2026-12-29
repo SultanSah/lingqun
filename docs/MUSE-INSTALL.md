@@ -110,8 +110,9 @@ git push origin main
    - **OpenAI**：ChatGPT Plus/Go 订阅不含 API 额度（Pro 可领月度 credits）；吃订阅请走 Codex CLI 或下方网页中转。
    - 允许配额耗尽时先保存（列表会清晰标为「待测通」），切勿擅自帮主人修改配置重试。
 
-2. **可选能力：通过你的云浏览器中转「网页版订阅 AI」进灵群（0 API 费）**
-   - 如果主人希望把 **网页版 Gemini / ChatGPT Plus / 豆包网页版 / DeepSeek 网页版** 或 **个人平台账号（如 B 站）** 也拉进灵群且零 API 费，最推荐使用 **「独立好友头像版（一机多身份）」**：
+2. **可选能力：中转「网页版订阅 AI」进灵群（0 API 费）**
+   - **如果不通过 Muse**：主人也可以直接在自己电脑的 Chrome/Edge 安装灵群自带的 **「灵群网页桥」浏览器扩展**（下载 `/lingqun-web-bridge.zip`，详见 [浏览器网页桥指南](/web-bridge.html)），免 Muse、免命令行即可直连网页版 Gemini / ChatGPT Plus / 豆包 / DeepSeek。
+   - **如果由 Muse 7×24 云端托管**：通过你的云浏览器以 **「独立好友头像版（一机多身份）」** 接入：
      - 主人在灵群网页点 **「接入 Muse / Codex / Claude Code」**，点选对应网页版快捷模板（如 `Gemini 网页版` / `ChatGPT Plus` / `豆包网页版`），生成带品牌专属头像的一次性邀请，私发给同一台已接入的 Muse。
      - Muse 将每个网页好友分别保存到独立路径（**绝不覆盖 Muse 本尊配置**）：
 

@@ -735,6 +735,18 @@ test('Vault master-key decoupling, zero-loss key rotation & updated presets cont
       assert.equal(pairData.principal.name, label);
       assert.equal(pairData.principal.avatar, av);
     }
+
+    // 6. Chrome/Edge Web Bridge extension zip & docs are served cleanly
+    const zipRes = await fetch(`${base}/lingqun-web-bridge.zip`);
+    assert.equal(zipRes.status, 200);
+    assert.equal(zipRes.headers.get('content-type'), 'application/zip');
+    const zipBytes = Buffer.from(await zipRes.arrayBuffer());
+    assert.equal(zipBytes.subarray(0, 4).toString('hex'), '504b0304', 'must be a valid PKZIP archive');
+    const extManifest = JSON.parse(await readFile(resolve('extensions/lingqun-web-bridge/manifest.json'), 'utf8'));
+    assert.equal(extManifest.manifest_version, 3);
+    const webBridgeDoc = await fetch(`${base}/web-bridge.html`);
+    assert.equal(webBridgeDoc.status, 200);
+    assert.match(await webBridgeDoc.text(), /灵群网页桥/);
   } finally {
     if (app) await app.close();
     await rm(dir, { recursive: true, force: true });
