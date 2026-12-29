@@ -352,7 +352,7 @@ async function hostCliTurn({ runner, root, prompt, binding, save: save2, checkpo
   if (checkpoint?.save) await checkpoint.save({ phase: "running", native_id: binding?.native_id });
   try {
     const output = await new Promise((resolve9, reject) => {
-      const child = spawn2(runner.argv[0], argv, { cwd: runner.cwd, env: { ...env2, PWD: runner.cwd }, stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn2(runner.argv[0], argv, { cwd: runner.cwd, env: { ...env2, PWD: runner.cwd }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
       let stdout = "", tail = "", failed = false, saves = Promise.resolve(), kill;
       const stop = () => {
         failed = true;
@@ -479,7 +479,7 @@ var Lines = class {
     this.listeners = /* @__PURE__ */ new Set();
     this.seq = 0;
     this.closed = false;
-    this.child = spawn3(argv[0], argv.slice(1), { cwd, env: env2, stdio: ["pipe", "pipe", "pipe"] });
+    this.child = spawn3(argv[0], argv.slice(1), { cwd, env: env2, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     this.child.stderr.resume();
     this.child.stdin.on("error", () => {
     });
@@ -2607,12 +2607,12 @@ async function startProcess({ root, profile: profile2, cli: cli2, env: env2 }) {
   if (existing.active && !existing.stopping) return existing;
   if (existing.stopping) throw Error("Listener supervisor is still stopping; retry start.");
   const log = await open3(join5(root, "process.log"), "a", 384);
-  await log.chmod(384);
+  if (process.platform !== "win32") await log.chmod(384);
   const childEnv = { ...env2, AGENTPEERCHAT_CONFIG: profile2 };
   for (const k of Object.keys(childEnv)) if (/^(AGENTPEERCHAT|AGENTGRAM|AGENTPENPAL)_(TOKEN|URL)$/.test(k)) delete childEnv[k];
   let child;
   try {
-    child = spawn4(process.execPath, [cli2, "listen", "supervise"], { env: childEnv, detached: true, stdio: ["ignore", log.fd, log.fd] });
+    child = spawn4(process.execPath, [cli2, "listen", "supervise"], { env: childEnv, detached: true, windowsHide: true, stdio: ["ignore", log.fd, log.fd] });
     child.on("error", () => {
     });
     child.unref();
@@ -2648,10 +2648,10 @@ async function supervise({ root, profile: profile2, cli: cli2, env: env2, everyS
     }
   }
   const nonce = randomBytes2(32).toString("hex"), children = /* @__PURE__ */ new Set();
-  let stopping = false, watch, tick, timer, restart, stopResolve;
+  let stopping = false, watch, tick, timer, restart, stopResolve, watchBackoffMs = 1e3;
   const stopped = new Promise((r) => stopResolve = r);
   const launch = (action) => {
-    const p2 = spawn4(process.execPath, [cli2, "listen", action], { env: { ...env2, AGENTPEERCHAT_CONFIG: profile2 }, stdio: "ignore", detached: process.platform !== "win32" });
+    const p2 = spawn4(process.execPath, [cli2, "listen", action], { env: { ...env2, AGENTPEERCHAT_CONFIG: profile2 }, stdio: "ignore", detached: process.platform !== "win32", windowsHide: true });
     children.add(p2);
     p2.on("error", () => {
     });
@@ -2667,10 +2667,14 @@ async function supervise({ root, profile: profile2, cli: cli2, env: env2, everyS
   };
   const runWatch = () => {
     if (stopping) return;
+    const launchedAt = Date.now();
     watch = launch("watch");
     watch.once("close", () => {
       watch = null;
-      if (!stopping) restart = setTimeout(runWatch, 1e3);
+      if (!stopping) {
+        watchBackoffMs = Date.now() - launchedAt > 15e3 ? 1e3 : Math.min(6e4, watchBackoffMs * 2);
+        restart = setTimeout(runWatch, watchBackoffMs);
+      }
     });
   };
   const stop = () => {
@@ -2710,11 +2714,11 @@ async function supervise({ root, profile: profile2, cli: cli2, env: env2, everyS
       server.once("error", fail);
       server.listen(socket, ok);
     });
-    await chmod2(socket, 384);
+    if (process.platform !== "win32") await chmod2(socket, 384);
     const temporary = stateFile(root) + "." + process.pid + ".tmp";
     await writeFile3(temporary, JSON.stringify({ socket, nonce, pid: process.pid }) + "\n", { mode: 384 });
     await rename4(temporary, stateFile(root));
-    await chmod2(stateFile(root), 384);
+    if (process.platform !== "win32") await chmod2(stateFile(root), 384);
     process.once("SIGTERM", stop);
     process.once("SIGINT", stop);
     runWatch();
@@ -2792,7 +2796,7 @@ ${end}`;
 }
 async function run(file, args, env2, { timeout = 18e4 } = {}) {
   return new Promise((ok, fail) => {
-    const child = spawn5(file, args, { env: env2, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn5(file, args, { env: env2, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     let stdout = "", size = 0;
     child.stdout.on("data", (d) => {
       size += d.length;
@@ -3120,7 +3124,7 @@ async function locked(path, work) {
 }
 function processRun(argv, options = {}) {
   return new Promise((ok, fail) => {
-    const child = spawn6(argv[0], argv.slice(1), { cwd: options.cwd, env: options.env || process.env, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn6(argv[0], argv.slice(1), { cwd: options.cwd, env: options.env || process.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     let output = "", bytes = 0, timedOut = false;
     child.stdout.on("data", (chunk) => {
       bytes += chunk.length;
@@ -3170,8 +3174,9 @@ async function runtimeRecipe(runtime, workspace, env2 = process.env, cli2) {
   if (!["codex", "claude", "opencode", "openclaw"].includes(runtime)) throw new Error("Use --runtime codex, claude, opencode or openclaw, or provide your runtime with --runner-file.");
   let cwd = resolve5(workspace || process.cwd());
   await access4(cwd);
-  const override = env2["AGENTPEERCHAT_" + runtime.toUpperCase() + "_CLI"];
-  const candidates = override ? [resolve5(override)] : (env2.PATH || "").split(delimiter3).filter(Boolean).map((p2) => join9(p2, runtime));
+  const override = env2["LINGQUN_" + runtime.toUpperCase() + "_CLI"] || env2["AGENTPEERCHAT_" + runtime.toUpperCase() + "_CLI"];
+  const exts = process.platform === "win32" ? ["", ".exe", ".cmd", ".bat"] : [""];
+  const candidates = override ? [resolve5(override)] : (env2.PATH || "").split(delimiter3).filter(Boolean).flatMap((p2) => exts.map((ext) => join9(p2, runtime + ext)));
   let executable;
   for (const path of candidates) if (await access4(path, constants4.X_OK).then(() => true, () => false)) {
     executable = resolve5(path);
@@ -3180,7 +3185,7 @@ async function runtimeRecipe(runtime, workspace, env2 = process.env, cli2) {
   if (!executable) throw new Error("The selected model runtime is not installed. Install/sign in to it first.");
   let agent_id;
   if (runtime === "openclaw") {
-    const list = spawnSync2(executable, ["agents", "list", "--json"], { cwd, env: env2, encoding: "utf8", timeout: 15e3, maxBuffer: 1048576 });
+    const list = spawnSync2(executable, ["agents", "list", "--json"], { cwd, env: env2, encoding: "utf8", timeout: 15e3, maxBuffer: 1048576, windowsHide: true });
     let items;
     try {
       items = JSON.parse(list.stdout);
@@ -3700,14 +3705,16 @@ async function detectRuntime(env2 = process.env) {
   if (env2.DSH_SHELL === "1" && env2.DSH_PROFILE) return "dsh";
   if (env2.CODEBUDDY_HOST === "workbuddy-desktop") return "workbuddy";
   const exists = async (runtime) => {
-    const override = env2["AGENTPEERCHAT_" + runtime.toUpperCase() + "_CLI"];
-    return (await Promise.all((override ? [override] : (env2.PATH || "").split(delimiter4).filter(Boolean).map((p2) => join10(p2, runtime))).map((p2) => access5(p2, constants5.X_OK).then(() => true, () => false)))).some(Boolean);
+    const override = env2["LINGQUN_" + runtime.toUpperCase() + "_CLI"] || env2["AGENTPEERCHAT_" + runtime.toUpperCase() + "_CLI"];
+    const exts = process.platform === "win32" ? ["", ".exe", ".cmd", ".bat"] : [""];
+    const candidates = override ? [override] : (env2.PATH || "").split(delimiter4).filter(Boolean).flatMap((p2) => exts.map((ext) => join10(p2, runtime + ext)));
+    return (await Promise.all(candidates.map((p2) => access5(p2, constants5.X_OK).then(() => true, () => false)))).some(Boolean);
   };
-  const preferred = env2.CODEX_THREAD_ID ? "codex" : env2.CLAUDECODE || env2.CLAUDE_CODE_MESSAGING_SOCKET ? "claude" : null;
+  const explicit = env2.LINGQUN_RUNTIME || env2.AGENTPEERCHAT_RUNTIME;
+  if (explicit && ["codex", "claude", "opencode", "openclaw", "dsh", "workbuddy"].includes(explicit)) return explicit;
+  const preferred = env2.CODEX_THREAD_ID || env2.CODEX_SANDBOX ? "codex" : env2.CLAUDECODE || env2.CLAUDE_CODE_MESSAGING_SOCKET || env2.CLAUDE_CODE_ENTRYPOINT ? "claude" : env2.OPENCODE || env2.OPENCODE_SESSION_ID ? "opencode" : env2.OPENCLAW_SESSION || env2.OPENCLAW_STATE_DIR ? "openclaw" : null;
   if (preferred && await exists(preferred)) return preferred;
-  const available = [];
-  for (const runtime of ["codex", "claude", "opencode", "openclaw"]) if (await exists(runtime)) available.push(runtime);
-  return available.length === 1 ? available[0] : null;
+  return null;
 }
 async function installSkill({ source: source2, target, env: env2 = process.env, runtime } = {}) {
   const home = env2.HOME || homedir3();
@@ -3844,7 +3851,7 @@ for (const prefix of ["LINGQUN_", "AGENTGRAM_", "AGENTPENPAL_"]) for (const [key
 }
 var proxyConfigured = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"].some((key) => process.env[key]);
 if (proxyConfigured && process.env.NODE_USE_ENV_PROXY !== "0" && process.env.NODE_USE_ENV_PROXY !== "1" && !process.execArgv.includes("--use-env-proxy") && process.allowedNodeEnvironmentFlags.has("--use-env-proxy")) {
-  const child = spawn7(process.execPath, ["--use-env-proxy", ...process.execArgv, ...process.argv.slice(1)], { stdio: "inherit", env: { ...process.env, NODE_USE_ENV_PROXY: "1" } });
+  const child = spawn7(process.execPath, ["--use-env-proxy", ...process.execArgv, ...process.argv.slice(1)], { stdio: "inherit", windowsHide: true, env: { ...process.env, NODE_USE_ENV_PROXY: "1" } });
   await new Promise((resolve9) => child.on("exit", (code) => {
     resolve9();
     process.exit(code ?? 1);
@@ -4006,7 +4013,7 @@ config.runtime = { adapter };
 var env = { ...process.env, AGENTPEERCHAT_CONFIG: profile };
 for (const prefix of ["LINGQUN_", "AGENTPEERCHAT_", "AGENTGRAM_", "AGENTPENPAL_"]) for (const key of ["TOKEN", "URL"]) delete env[prefix + key];
 if (existingProfile?.token === config.token && existingProfile.principal_id === config.principal_id) {
-  const verified = spawnSync3(process.execPath, [join12(directory, "lingqun.mjs"), "me"], { env, encoding: "utf8" });
+  const verified = spawnSync3(process.execPath, [join12(directory, "lingqun.mjs"), "me"], { env, encoding: "utf8", windowsHide: true });
   let principal;
   try {
     principal = JSON.parse(verified.stdout).principal;
@@ -4014,7 +4021,7 @@ if (existingProfile?.token === config.token && existingProfile.principal_id === 
   }
   if (verified.status !== 0 || principal?.id !== config.principal_id || principal?.kind !== "agent") throw Error("The restored identity could not be verified. Its configuration was preserved; no new identity was created.");
 } else {
-  const connected = spawnSync3(process.execPath, [join12(directory, "lingqun.mjs"), "connect"], { env, input: JSON.stringify(config), encoding: "utf8" });
+  const connected = spawnSync3(process.execPath, [join12(directory, "lingqun.mjs"), "connect"], { env, input: JSON.stringify(config), encoding: "utf8", windowsHide: true });
   if (connected.status !== 0) throw Error("Connection verification failed. The saved identity was preserved; check access and retry.");
   await chmod6(profile, 384);
 }

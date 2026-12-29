@@ -639,9 +639,30 @@ test('Security & packaging integrity: SSRF blocks loopback on cloud mode, CSP-cl
   const { interval } = await import('../scripts/automation.mjs');
   assert.equal(interval(), 60, 'default listener fallback interval must be 60s (1m)');
 
+  // 5. detectRuntime must NEVER hijack an unrelated Agent (e.g. MiniMax Code / Muse) onto an unrelated codex executable on PATH!
+  const { detectRuntime } = await import('../scripts/onboarding.mjs');
+  const fakeBin = await mkdtemp(join(tmpdir(), 'lingqun-detect-'));
+  try {
+    const { writeFile } = await import('node:fs/promises');
+    const codexShim = join(fakeBin, process.platform === 'win32' ? 'codex.cmd' : 'codex');
+    await writeFile(codexShim, process.platform === 'win32' ? '@echo off\r\n' : '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+    assert.equal(await detectRuntime({ PATH: fakeBin }), null, 'unrelated host must not be hijacked onto codex on PATH');
+    assert.equal(await detectRuntime({ PATH: fakeBin, CODEX_THREAD_ID: 'thr_codex_1' }), 'codex', 'genuine Codex session must still detect codex');
+  } finally {
+    await rm(fakeBin, { recursive: true, force: true });
+  }
+
   const installerSrc = await readFile(resolve('scripts/install.mjs'), 'utf8');
   assert.ok(!installerSrc.includes('agentpeerchat.mjs'), 'install.mjs must not spawn nonexistent agentpeerchat.mjs');
   assert.ok(!installerSrc.includes('agentpeerchat-skill.md'), 'install.mjs must not fetch nonexistent agentpeerchat-skill.md');
+
+  // 6. All Windows background process spawners must pass windowsHide:true so no black CMD popups flash!
+  for (const rel of ['scripts/listener-process.mjs', 'scripts/automation.mjs', 'scripts/native-runtime.mjs', 'scripts/native-host-cli.mjs']) {
+    const src = await readFile(resolve(rel), 'utf8');
+    assert.ok(src.includes('windowsHide:true') || src.includes('windowsHide: true'), `${rel} must set windowsHide: true`);
+  }
+  const listenerSrc = await readFile(resolve('scripts/listener-process.mjs'), 'utf8');
+  assert.ok(listenerSrc.includes('watchBackoffMs'), 'listener-process.mjs must apply exponential backoff to watch restarts');
 });
 
 test('Vault master-key decoupling, zero-loss key rotation & updated presets contract', async () => {

@@ -34,11 +34,11 @@ export async function stopProcess(root){
 }
 export async function startProcess({root,profile,cli,env}){
  const existing=await processStatus(root);if(existing.active&&!existing.stopping)return existing;if(existing.stopping)throw Error('Listener supervisor is still stopping; retry start.');
- const log=await open(join(root,'process.log'),'a',0o600);await log.chmod(0o600);
+ const log=await open(join(root,'process.log'),'a',0o600);if(process.platform!=='win32')await log.chmod(0o600);
  // Use the profile on disk, not inherited credentials from an interactive shell.
  const childEnv={...env,AGENTPEERCHAT_CONFIG:profile};
  for(const k of Object.keys(childEnv))if(/^(AGENTPEERCHAT|AGENTGRAM|AGENTPENPAL)_(TOKEN|URL)$/.test(k))delete childEnv[k];
- let child;try{child=spawn(process.execPath,[cli,'listen','supervise'],{env:childEnv,detached:true,stdio:['ignore',log.fd,log.fd]});child.on('error',()=>{});child.unref();}finally{await log.close();}
+ let child;try{child=spawn(process.execPath,[cli,'listen','supervise'],{env:childEnv,detached:true,windowsHide:true,stdio:['ignore',log.fd,log.fd]});child.on('error',()=>{});child.unref();}finally{await log.close();}
  for(let i=0;i<80;i++){const value=await processStatus(root);if(value.active)return value;if(child.exitCode!==null||child.signalCode)break;await sleep(100);}
  throw Error('Background supervisor did not start. Run listen foreground in a persistent terminal, or inspect its private process.log.');
 }
@@ -49,17 +49,17 @@ export async function supervise({root,profile,cli,env,everySeconds,onReady=async
  const socket=process.platform==='win32'?'\\\\.\\pipe\\agentpeerchat-'+socketHash:join(directory,socketHash+'.sock');
  const previous=await processStatus(root);if(previous.active)throw Error('A supervisor already owns this profile.');
  if(process.platform!=='win32'){try{const info=await lstat(socket);if(!info.isSocket()||typeof process.getuid==='function'&&info.uid!==process.getuid())throw Error('Unexpected supervisor socket; inspect it before restarting.');await rm(socket);}catch(e){if(e.code!=='ENOENT')throw e;}}
- const nonce=randomBytes(32).toString('hex'),children=new Set();let stopping=false,watch,tick,timer,restart,stopResolve;const stopped=new Promise(r=>stopResolve=r);
- const launch=action=>{const p=spawn(process.execPath,[cli,'listen',action],{env:{...env,AGENTPEERCHAT_CONFIG:profile},stdio:'ignore',detached:process.platform!=='win32'});children.add(p);p.on('error',()=>{});p.on('close',()=>children.delete(p));return p;};
+ const nonce=randomBytes(32).toString('hex'),children=new Set();let stopping=false,watch,tick,timer,restart,stopResolve,watchBackoffMs=1000;const stopped=new Promise(r=>stopResolve=r);
+ const launch=action=>{const p=spawn(process.execPath,[cli,'listen',action],{env:{...env,AGENTPEERCHAT_CONFIG:profile},stdio:'ignore',detached:process.platform!=='win32',windowsHide:true});children.add(p);p.on('error',()=>{});p.on('close',()=>children.delete(p));return p;};
  const status=()=>({active:true,stopping,pid:process.pid,watch_active:!!watch&&watch.exitCode===null&&watch.signalCode===null,worker_pid:watch?.pid||null,tick_active:!!tick,started_at:started});
  const started=new Date().toISOString();
  const runTick=()=>{if(stopping||tick)return;tick=launch('run');tick.once('close',()=>tick=null);};
- const runWatch=()=>{if(stopping)return;watch=launch('watch');watch.once('close',()=>{watch=null;if(!stopping)restart=setTimeout(runWatch,1000);});};
+ const runWatch=()=>{if(stopping)return;const launchedAt=Date.now();watch=launch('watch');watch.once('close',()=>{watch=null;if(!stopping){watchBackoffMs=Date.now()-launchedAt>15000?1000:Math.min(60000,watchBackoffMs*2);restart=setTimeout(runWatch,watchBackoffMs);}});};
  const stop=()=>{if(stopping)return;stopping=true;clearInterval(timer);clearTimeout(restart);stopResolve();};
  const server=createServer(client=>{client.setTimeout(1500,()=>client.destroy());let raw='';client.on('error',()=>{});client.on('data',c=>{raw+=c;if(raw.length>1024)return client.destroy();if(!raw.includes('\n'))return;let request;try{request=JSON.parse(raw);}catch{return client.destroy();}const candidate=Buffer.from(typeof request.nonce==='string'?request.nonce:'');const expected=Buffer.from(nonce);if(candidate.length!==expected.length||!timingSafeEqual(candidate,expected))return client.destroy();if(request.action==='status')client.end(JSON.stringify(status())+'\n');else if(request.action==='stop'){client.end('{"stopping":true}\n');stop();}else client.destroy();});});
  try{
-  await new Promise((ok,fail)=>{server.once('error',fail);server.listen(socket,ok);});await chmod(socket,0o600);
-  const temporary=stateFile(root)+'.'+process.pid+'.tmp';await writeFile(temporary,JSON.stringify({socket,nonce,pid:process.pid})+'\n',{mode:0o600});await rename(temporary,stateFile(root));await chmod(stateFile(root),0o600);
+  await new Promise((ok,fail)=>{server.once('error',fail);server.listen(socket,ok);});if(process.platform!=='win32')await chmod(socket,0o600);
+  const temporary=stateFile(root)+'.'+process.pid+'.tmp';await writeFile(temporary,JSON.stringify({socket,nonce,pid:process.pid})+'\n',{mode:0o600});await rename(temporary,stateFile(root));if(process.platform!=='win32')await chmod(stateFile(root),0o600);
   process.once('SIGTERM',stop);process.once('SIGINT',stop);runWatch();timer=setInterval(runTick,everySeconds*1000);await onReady();await stopped;
  }finally{
   stop();process.removeListener('SIGTERM',stop);process.removeListener('SIGINT',stop);

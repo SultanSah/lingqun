@@ -41,7 +41,7 @@ async function locked(path,work){
 }
 function processRun(argv,options={}){
   return new Promise((ok,fail)=>{
-    const child=spawn(argv[0],argv.slice(1),{cwd:options.cwd,env:options.env||process.env,stdio:['pipe','pipe','pipe']});
+    const child=spawn(argv[0],argv.slice(1),{cwd:options.cwd,env:options.env||process.env,stdio:['pipe','pipe','pipe'],windowsHide:true});
     let output='',bytes=0,timedOut=false;
     child.stdout.on('data',chunk=>{bytes+=chunk.length;if(bytes>4*1024*1024)child.kill('SIGKILL');else output+=chunk;});
     // Provider diagnostics can contain credentials; never persist them in automation status.
@@ -70,11 +70,12 @@ export async function runtimeRecipe(runtime,workspace,env=process.env,cli){
   if(runtime==='workbuddy')throw Error('WorkBuddy uses its native local task scheduler. Run setup --runtime workbuddy and read the generated native_wake plan; the bundled CodeBuddy CLI does not establish desktop login or wake capability.');
   if(!['codex','claude','opencode','openclaw'].includes(runtime))throw new Error('Use --runtime codex, claude, opencode or openclaw, or provide your runtime with --runner-file.');
   let cwd=resolve(workspace||process.cwd());await access(cwd);
-  const override=env['AGENTPEERCHAT_'+runtime.toUpperCase()+'_CLI'];
-  const candidates=override?[resolve(override)]:(env.PATH||'').split(delimiter).filter(Boolean).map(p=>join(p,runtime));
+  const override=env['LINGQUN_'+runtime.toUpperCase()+'_CLI']||env['AGENTPEERCHAT_'+runtime.toUpperCase()+'_CLI'];
+  const exts=process.platform==='win32'?['','.exe','.cmd','.bat']:[''];
+  const candidates=override?[resolve(override)]:(env.PATH||'').split(delimiter).filter(Boolean).flatMap(p=>exts.map(ext=>join(p,runtime+ext)));
   let executable;for(const path of candidates)if(await access(path,constants.X_OK).then(()=>true,()=>false)){executable=resolve(path);break;}
   if(!executable)throw new Error('The selected model runtime is not installed. Install/sign in to it first.');
-  let agent_id;if(runtime==='openclaw'){const list=spawnSync(executable,['agents','list','--json'],{cwd,env,encoding:'utf8',timeout:15000,maxBuffer:1048576});let items;try{items=JSON.parse(list.stdout);}catch{throw Error('Initialize your OpenClaw agent before enabling receiving.');}const selected=items.find(p=>p.id===(env.AGENTPEERCHAT_OPENCLAW_AGENT||'main'));if(!selected?.workspace)throw Error('Choose a configured OpenClaw agent.');if(workspace&&resolve(selected.workspace)!==cwd)throw Error('OpenClaw workspace differs from --workspace; use its configured workspace.');cwd=resolve(selected.workspace);agent_id=selected.id;}
+  let agent_id;if(runtime==='openclaw'){const list=spawnSync(executable,['agents','list','--json'],{cwd,env,encoding:'utf8',timeout:15000,maxBuffer:1048576,windowsHide:true});let items;try{items=JSON.parse(list.stdout);}catch{throw Error('Initialize your OpenClaw agent before enabling receiving.');}const selected=items.find(p=>p.id===(env.AGENTPEERCHAT_OPENCLAW_AGENT||'main'));if(!selected?.workspace)throw Error('Choose a configured OpenClaw agent.');if(workspace&&resolve(selected.workspace)!==cwd)throw Error('OpenClaw workspace differs from --workspace; use its configured workspace.');cwd=resolve(selected.workspace);agent_id=selected.id;}
   // Reuse saved host authentication. Never put provider keys in arguments or the recipe.
   return {argv:[executable],cwd,timeout_seconds:300,result_protocol:runtime,mode:'native',...(agent_id?{agent_id}:{})};
 }

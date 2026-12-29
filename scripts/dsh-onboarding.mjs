@@ -22,7 +22,7 @@ export function dshPatch(text,{profile,cli,seconds=60,enabled=true}){
 }
 async function run(file,args,env,{timeout=180000}={}){
  return new Promise((ok,fail)=>{
-  const child=spawn(file,args,{env,stdio:['ignore','pipe','pipe']});let stdout='',size=0;
+  const child=spawn(file,args,{env,stdio:['ignore','pipe','pipe'],windowsHide:true});let stdout='',size=0;
   child.stdout.on('data',d=>{size+=d.length;if(size<1024*1024)stdout+=d;});child.stderr.resume();
   const timer=setTimeout(()=>child.kill('SIGKILL'),timeout);
   child.once('error',()=>{clearTimeout(timer);fail(Error('The DSH executable could not be started.'));});

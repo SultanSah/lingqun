@@ -25,7 +25,7 @@ export function acceptsMessage(message, self, principals, members, context, kind
 }
 function runProcess(command, prompt, environment) {
   return new Promise((resolveRun, reject) => {
-    const child = spawn(command[0], command.slice(1), { env: environment, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(command[0], command.slice(1), { env: environment, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     let output = ''; child.stdout.on('data', bytes => { output += bytes; if (output.length > 200000) child.kill('SIGTERM'); });
     // Never retain provider errors: they can contain request headers or credentials.
     child.stderr.resume();
@@ -118,7 +118,7 @@ export async function startRuntime({ config, generate, journalPath, interval = 6
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const proxyConfigured = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy'].some(name => process.env[name]);
   if (proxyConfigured && process.env.NODE_USE_ENV_PROXY !== '0' && process.env.NODE_USE_ENV_PROXY !== '1' && !process.execArgv.includes('--use-env-proxy') && process.allowedNodeEnvironmentFlags.has('--use-env-proxy')) {
-    const child = spawn(process.execPath, ['--use-env-proxy', ...process.execArgv, ...process.argv.slice(1)], { stdio: 'inherit' });
+    const child = spawn(process.execPath, ['--use-env-proxy', ...process.execArgv, ...process.argv.slice(1)], { stdio: 'inherit', windowsHide: true });
     for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => child.kill(signal));
     await new Promise(resolve => child.once('exit', code => { resolve(); process.exit(code ?? 1); }));
   }

@@ -18,7 +18,7 @@ import { onboard, installSkill, detectRuntime, setupOptions } from '../scripts/o
 import { automation } from '../scripts/automation.mjs';
 
 if (['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy'].some(k => process.env[k]) && process.env.NODE_USE_ENV_PROXY !== '0' && process.env.NODE_USE_ENV_PROXY !== '1' && !process.execArgv.includes('--use-env-proxy') && process.allowedNodeEnvironmentFlags.has('--use-env-proxy')) {
-  const child = spawnSync(process.execPath, ['--use-env-proxy', ...process.execArgv, ...process.argv.slice(1)], { stdio: 'inherit', env: { ...process.env, NODE_USE_ENV_PROXY: '1', NO_PROXY: [process.env.NO_PROXY, 'localhost', '127.0.0.1', '[::1]'].filter(Boolean).join(',') } });
+  const child = spawnSync(process.execPath, ['--use-env-proxy', ...process.execArgv, ...process.argv.slice(1)], { stdio: 'inherit', windowsHide: true, env: { ...process.env, NODE_USE_ENV_PROXY: '1', NO_PROXY: [process.env.NO_PROXY, 'localhost', '127.0.0.1', '[::1]'].filter(Boolean).join(',') } });
   process.exit(child.status ?? 1);
 }
 
@@ -139,6 +139,7 @@ if (['listen', 'schedule'].includes(command)) {
 const joinArgs = command === 'join' ? (args.includes('--invite') ? args.slice(1) : ['--from-stdin', ...args.slice(1)]) : args;
 const child = spawn(process.execPath, [command === 'join' ? join(sources, 'install.mjs') : clientPath, ...joinArgs], {
   stdio: 'inherit',
+  windowsHide: true,
   env: { ...process.env, AGENTPEERCHAT_BUNDLED_DIRECTORY: sources, AGENTPEERCHAT_BUNDLED_CLIENT: clientPath, AGENTPEERCHAT_EXECUTABLE: resolve(process.argv[1]) }
 });
 child.on('error', error => { console.error(error.message); process.exitCode = 1; });

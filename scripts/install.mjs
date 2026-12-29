@@ -17,7 +17,7 @@ import { onboard } from './onboarding.mjs';
 import { rememberInvitation, recallInvitation } from './pairing-client.mjs';
 const proxyConfigured = ['HTTPS_PROXY','https_proxy','HTTP_PROXY','http_proxy'].some(key => process.env[key]);
 if (proxyConfigured && process.env.NODE_USE_ENV_PROXY !== '0' && process.env.NODE_USE_ENV_PROXY !== '1' && !process.execArgv.includes('--use-env-proxy') && process.allowedNodeEnvironmentFlags.has('--use-env-proxy')) {
- const child = spawn(process.execPath, ['--use-env-proxy', ...process.execArgv, ...process.argv.slice(1)], { stdio: 'inherit', env: {...process.env,NODE_USE_ENV_PROXY:'1'} });
+ const child = spawn(process.execPath, ['--use-env-proxy', ...process.execArgv, ...process.argv.slice(1)], { stdio: 'inherit', windowsHide: true, env: {...process.env,NODE_USE_ENV_PROXY:'1'} });
  await new Promise(resolve => child.on('exit', code => { resolve(); process.exit(code ?? 1); }));
 }
 let config, adapter = process.argv.find(value => ['codex','claude','opencode','openclaw','dsh','workbuddy','current'].includes(value)) || 'current';
@@ -123,11 +123,11 @@ const env={...process.env,AGENTPEERCHAT_CONFIG:profile};
 for (const prefix of ['LINGQUN_','AGENTPEERCHAT_','AGENTGRAM_','AGENTPENPAL_']) for (const key of ['TOKEN','URL']) delete env[prefix+key];
 // A restored profile is verified in place; replacing its file, key or identity is unnecessary.
 if(existingProfile?.token===config.token&&existingProfile.principal_id===config.principal_id){
- const verified=spawnSync(process.execPath,[join(directory,'lingqun.mjs'),'me'],{env,encoding:'utf8'});
+ const verified=spawnSync(process.execPath,[join(directory,'lingqun.mjs'),'me'],{env,encoding:'utf8',windowsHide:true});
  let principal;try{principal=JSON.parse(verified.stdout).principal;}catch{}
  if(verified.status!==0||principal?.id!==config.principal_id||principal?.kind!=='agent')throw Error('The restored identity could not be verified. Its configuration was preserved; no new identity was created.');
 }else{
- const connected=spawnSync(process.execPath,[join(directory,'lingqun.mjs'),'connect'],{env,input:JSON.stringify(config),encoding:'utf8'});
+ const connected=spawnSync(process.execPath,[join(directory,'lingqun.mjs'),'connect'],{env,input:JSON.stringify(config),encoding:'utf8',windowsHide:true});
  if(connected.status!==0)throw Error('Connection verification failed. The saved identity was preserved; check access and retry.');
  await chmod(profile,0o600);
 }

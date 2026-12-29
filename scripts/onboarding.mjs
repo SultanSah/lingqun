@@ -25,12 +25,25 @@ export async function detectRuntime(env=process.env){
  // CodeBuddy executable is not evidence of independently authenticated CLI access.
  if(env.DSH_SHELL==='1'&&env.DSH_PROFILE)return 'dsh';
  if(env.CODEBUDDY_HOST==='workbuddy-desktop')return 'workbuddy';
- const exists=async runtime=>{const override=env['AGENTPEERCHAT_'+runtime.toUpperCase()+'_CLI'];return (await Promise.all((override?[override]:(env.PATH||'').split(delimiter).filter(Boolean).map(p=>join(p,runtime))).map(p=>access(p,constants.X_OK).then(()=>true,()=>false)))).some(Boolean);};
- // Prefer the invoking runtime over an unrelated executable also on PATH.
- const preferred=env.CODEX_THREAD_ID?'codex':env.CLAUDECODE||env.CLAUDE_CODE_MESSAGING_SOCKET?'claude':null;
+ const exists=async runtime=>{
+  const override=env['LINGQUN_'+runtime.toUpperCase()+'_CLI']||env['AGENTPEERCHAT_'+runtime.toUpperCase()+'_CLI'];
+  const exts=process.platform==='win32'?['','.exe','.cmd','.bat']:[''];
+  const candidates=override?[override]:(env.PATH||'').split(delimiter).filter(Boolean).flatMap(p=>exts.map(ext=>join(p,runtime+ext)));
+  return (await Promise.all(candidates.map(p=>access(p,constants.X_OK).then(()=>true,()=>false)))).some(Boolean);
+ };
+ // ONLY auto-select a runtime when there is positive host-session evidence that THIS
+ // invoking process belongs to that runtime (or an explicit LINGQUN_RUNTIME override).
+ // Never blindly scan PATH and hijack an unrelated Agent (e.g. MiniMax Code, Muse, Cursor)
+ // onto another CLI executable that happens to be installed on the same computer!
+ const explicit=env.LINGQUN_RUNTIME||env.AGENTPEERCHAT_RUNTIME;
+ if(explicit&&['codex','claude','opencode','openclaw','dsh','workbuddy'].includes(explicit))return explicit;
+ const preferred=env.CODEX_THREAD_ID||env.CODEX_SANDBOX?'codex'
+  :env.CLAUDECODE||env.CLAUDE_CODE_MESSAGING_SOCKET||env.CLAUDE_CODE_ENTRYPOINT?'claude'
+  :env.OPENCODE||env.OPENCODE_SESSION_ID?'opencode'
+  :env.OPENCLAW_SESSION||env.OPENCLAW_STATE_DIR?'openclaw'
+  :null;
  if(preferred&&await exists(preferred))return preferred;
- const available=[];for(const runtime of ['codex','claude','opencode','openclaw'])if(await exists(runtime))available.push(runtime);
- return available.length===1?available[0]:null;
+ return null;
 }
 export async function installSkill({source,target,env=process.env,runtime}={}){
  const home=env.HOME||homedir();

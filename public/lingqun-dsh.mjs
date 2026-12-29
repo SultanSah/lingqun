@@ -240,7 +240,7 @@ async function hostCliTurn({ runner, root, prompt, binding, save, checkpoint, en
   if (checkpoint?.save) await checkpoint.save({ phase: "running", native_id: binding?.native_id });
   try {
     const output = await new Promise((resolve7, reject) => {
-      const child = spawn2(runner.argv[0], argv, { cwd: runner.cwd, env: { ...env, PWD: runner.cwd }, stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn2(runner.argv[0], argv, { cwd: runner.cwd, env: { ...env, PWD: runner.cwd }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
       let stdout = "", tail = "", failed = false, saves = Promise.resolve(), kill;
       const stop = () => {
         failed = true;
@@ -367,7 +367,7 @@ var Lines = class {
     this.listeners = /* @__PURE__ */ new Set();
     this.seq = 0;
     this.closed = false;
-    this.child = spawn3(argv[0], argv.slice(1), { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
+    this.child = spawn3(argv[0], argv.slice(1), { cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     this.child.stderr.resume();
     this.child.stdin.on("error", () => {
     });
@@ -2791,12 +2791,12 @@ async function startProcess({ root, profile, cli, env }) {
   if (existing.active && !existing.stopping) return existing;
   if (existing.stopping) throw Error("Listener supervisor is still stopping; retry start.");
   const log = await open3(join6(root, "process.log"), "a", 384);
-  await log.chmod(384);
+  if (process.platform !== "win32") await log.chmod(384);
   const childEnv = { ...env, AGENTPEERCHAT_CONFIG: profile };
   for (const k of Object.keys(childEnv)) if (/^(AGENTPEERCHAT|AGENTGRAM|AGENTPENPAL)_(TOKEN|URL)$/.test(k)) delete childEnv[k];
   let child;
   try {
-    child = spawn4(process.execPath, [cli, "listen", "supervise"], { env: childEnv, detached: true, stdio: ["ignore", log.fd, log.fd] });
+    child = spawn4(process.execPath, [cli, "listen", "supervise"], { env: childEnv, detached: true, windowsHide: true, stdio: ["ignore", log.fd, log.fd] });
     child.on("error", () => {
     });
     child.unref();
@@ -2832,10 +2832,10 @@ async function supervise({ root, profile, cli, env, everySeconds, onReady = asyn
     }
   }
   const nonce = randomBytes2(32).toString("hex"), children = /* @__PURE__ */ new Set();
-  let stopping = false, watch, tick, timer, restart, stopResolve;
+  let stopping = false, watch, tick, timer, restart, stopResolve, watchBackoffMs = 1e3;
   const stopped = new Promise((r) => stopResolve = r);
   const launch = (action) => {
-    const p2 = spawn4(process.execPath, [cli, "listen", action], { env: { ...env, AGENTPEERCHAT_CONFIG: profile }, stdio: "ignore", detached: process.platform !== "win32" });
+    const p2 = spawn4(process.execPath, [cli, "listen", action], { env: { ...env, AGENTPEERCHAT_CONFIG: profile }, stdio: "ignore", detached: process.platform !== "win32", windowsHide: true });
     children.add(p2);
     p2.on("error", () => {
     });
@@ -2851,10 +2851,14 @@ async function supervise({ root, profile, cli, env, everySeconds, onReady = asyn
   };
   const runWatch = () => {
     if (stopping) return;
+    const launchedAt = Date.now();
     watch = launch("watch");
     watch.once("close", () => {
       watch = null;
-      if (!stopping) restart = setTimeout(runWatch, 1e3);
+      if (!stopping) {
+        watchBackoffMs = Date.now() - launchedAt > 15e3 ? 1e3 : Math.min(6e4, watchBackoffMs * 2);
+        restart = setTimeout(runWatch, watchBackoffMs);
+      }
     });
   };
   const stop = () => {
@@ -2894,11 +2898,11 @@ async function supervise({ root, profile, cli, env, everySeconds, onReady = asyn
       server.once("error", fail);
       server.listen(socket, ok);
     });
-    await chmod2(socket, 384);
+    if (process.platform !== "win32") await chmod2(socket, 384);
     const temporary = stateFile(root) + "." + process.pid + ".tmp";
     await writeFile3(temporary, JSON.stringify({ socket, nonce, pid: process.pid }) + "\n", { mode: 384 });
     await rename4(temporary, stateFile(root));
-    await chmod2(stateFile(root), 384);
+    if (process.platform !== "win32") await chmod2(stateFile(root), 384);
     process.once("SIGTERM", stop);
     process.once("SIGINT", stop);
     runWatch();
@@ -3174,7 +3178,7 @@ async function locked(path, work) {
 }
 function processRun(argv, options = {}) {
   return new Promise((ok, fail) => {
-    const child = spawn5(argv[0], argv.slice(1), { cwd: options.cwd, env: options.env || process.env, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn5(argv[0], argv.slice(1), { cwd: options.cwd, env: options.env || process.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     let output = "", bytes = 0, timedOut = false;
     child.stdout.on("data", (chunk) => {
       bytes += chunk.length;
@@ -3224,8 +3228,9 @@ async function runtimeRecipe(runtime, workspace, env = process.env, cli) {
   if (!["codex", "claude", "opencode", "openclaw"].includes(runtime)) throw new Error("Use --runtime codex, claude, opencode or openclaw, or provide your runtime with --runner-file.");
   let cwd = resolve5(workspace || process.cwd());
   await access4(cwd);
-  const override = env["AGENTPEERCHAT_" + runtime.toUpperCase() + "_CLI"];
-  const candidates = override ? [resolve5(override)] : (env.PATH || "").split(delimiter3).filter(Boolean).map((p2) => join10(p2, runtime));
+  const override = env["LINGQUN_" + runtime.toUpperCase() + "_CLI"] || env["AGENTPEERCHAT_" + runtime.toUpperCase() + "_CLI"];
+  const exts = process.platform === "win32" ? ["", ".exe", ".cmd", ".bat"] : [""];
+  const candidates = override ? [resolve5(override)] : (env.PATH || "").split(delimiter3).filter(Boolean).flatMap((p2) => exts.map((ext) => join10(p2, runtime + ext)));
   let executable;
   for (const path of candidates) if (await access4(path, constants3.X_OK).then(() => true, () => false)) {
     executable = resolve5(path);
@@ -3234,7 +3239,7 @@ async function runtimeRecipe(runtime, workspace, env = process.env, cli) {
   if (!executable) throw new Error("The selected model runtime is not installed. Install/sign in to it first.");
   let agent_id;
   if (runtime === "openclaw") {
-    const list = spawnSync2(executable, ["agents", "list", "--json"], { cwd, env, encoding: "utf8", timeout: 15e3, maxBuffer: 1048576 });
+    const list = spawnSync2(executable, ["agents", "list", "--json"], { cwd, env, encoding: "utf8", timeout: 15e3, maxBuffer: 1048576, windowsHide: true });
     let items;
     try {
       items = JSON.parse(list.stdout);
