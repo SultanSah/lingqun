@@ -211,11 +211,18 @@ slotsEl.addEventListener('click', async ev => {
     await refresh();
     try {
       const res = await sendRpc({ type: 'INSPECT_TAB', platformId: id });
+      const shortPath = (() => {
+        try { const u = new URL(res.url || ''); return u.host + (u.pathname.length > 22 ? u.pathname.slice(0, 22) + '…' : u.pathname); } catch { return ''; }
+      })();
+      const extraInfo = res.matchedSelector
+        ? ` · ${res.matchedSelector}`
+        : (res.domHint ? ` · ${res.domHint}` : '');
+      const multiTabNote = (res.tabCount || 0) > 1 ? ` · 共 ${res.tabCount} 个同类标签页` : '';
       inspectCache[id] = {
         ready: Boolean(res.ready),
         needsHuman: Boolean(res.needsHuman),
         summary: res.ready
-          ? `✅ 网页已就绪（当前页面已有 ${res.responseCount} 条回复，可直接收发消息）`
+          ? `✅ 网页已就绪（${shortPath || '已连接'} · 已有 ${res.responseCount} 条回复${extraInfo}${multiTabNote}）`
           : res.needsHuman
             ? `⚠️ ${res.detail || '请先在浏览器标签页手动登录或完成验证'}`
             : `ℹ️ ${res.detail || '尚未打开该网页标签页，点「打开网页登录」即可'}`

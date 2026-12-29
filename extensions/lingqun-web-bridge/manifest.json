@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "灵群网页桥 · LingQun Web Bridge",
   "short_name": "灵群网页桥",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "免 Muse、0 API 费，将你浏览器已登录的网页版 Gemini、ChatGPT Plus、豆包、DeepSeek 直接作为独立好友接入你的灵群 (LingQun) 聊天室。",
   "icons": {
     "16": "icons/icon-16.png",

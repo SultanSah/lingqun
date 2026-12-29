@@ -461,19 +461,24 @@ async function inspectPlatformTab(platformId, openIfMissing = false) {
   const slot = state.slots[platformId];
   const spec = buildEffectiveSpec(platformId, slot?.overrides);
   const tabs = await chrome.tabs.query({ url: spec.urlMatch });
-  let tab = null;
-  if (slot?.tabId) {
+  // Prefer an active matching tab in the current window and auto-rebind slot.tabId to it!
+  let tab = tabs.find(t => t.active && !t.discarded) || null;
+  if (tab && slot && slot.tabId !== tab.id) {
+    slot.tabId = tab.id;
+    await saveState(state);
+  }
+  if (!tab && slot?.tabId) {
     tab = await chrome.tabs.get(slot.tabId).catch(() => null);
     if (tab && !spec.hostPatterns.some(h => (tab.url || '').includes(h))) tab = null;
   }
-  if (!tab && tabs.length) tab = tabs[0];
+  if (!tab && tabs.length) tab = tabs.find(t => !t.discarded) || tabs[0];
   if (!tab && openIfMissing) tab = await ensurePlatformTab(platformId, false);
   if (!tab) return { tabOpen: false, ready: false, needsHuman: false, reason: 'no_tab', detail: '尚未打开该网页标签页' };
   try {
     const res = await execOnTab(tab.id, pageInspect, [spec]);
-    return { tabOpen: true, tabId: tab.id, ...(res || { ready: false, detail: '无法读取页面状态' }) };
+    return { tabOpen: true, tabId: tab.id, tabCount: tabs.length, ...(res || { ready: false, detail: '无法读取页面状态' }) };
   } catch (err) {
-    return { tabOpen: true, tabId: tab.id, ready: false, needsHuman: false, reason: 'script_error', detail: err.message };
+    return { tabOpen: true, tabId: tab.id, tabCount: tabs.length, ready: false, needsHuman: false, reason: 'script_error', detail: err.message };
   }
 }
 
@@ -567,6 +572,7 @@ async function askWebTab(platformId, promptText) {
     if (submit?.needsHuman) return { needsHuman: true, reason: submit.reason, detail: submit.error };
     throw new Error(submit?.error || '未能提交消息到网页输入框');
   }
+  await addLog(platformId, 'info', `已提交(${submit.method}${submit.selector ? ':' + submit.selector : ''}, cleared:${submit.cleared})`);
 
   // 3. Poll until generation completes & text stabilizes verbatim
   const deadline = Date.now() + REPLY_TIMEOUT_MS;
@@ -579,7 +585,7 @@ async function askWebTab(platformId, promptText) {
   await new Promise(r => setTimeout(r, 1100));
 
   while (Date.now() < deadline) {
-    const poll = await execOnTab(tab.id, pagePollResponse, [spec]);
+    const poll = await execOnTab(tab.id, pagePollResponse, [spec, promptText]);
     if (!poll) throw new Error('网页标签页已关闭或失去响应');
     if (poll.needsHuman) return { needsHuman: true, reason: poll.reason, detail: '生成途中触发登录或人机验证' };
     lastPollDiag = poll;
@@ -630,7 +636,7 @@ async function askWebTab(platformId, promptText) {
     return { ok: true, text: lastSeenText, selector: lastPollDiag?.matchedSelector || '' };
   }
   const diag = lastPollDiag
-    ? ` [count:${beforeCount}->${lastPollDiag.responseCount}, gen:${lastPollDiag.generating}${lastPollDiag.stopSelector ? `(${lastPollDiag.stopSelector})` : ''}, sel:${lastPollDiag.matchedSelector || 'none'}, len:${lastPollDiag.lastText?.length || 0}]`
+    ? ` [count:${beforeCount}->${lastPollDiag.responseCount}, gen:${lastPollDiag.generating}${lastPollDiag.stopSelector ? `(${lastPollDiag.stopSelector})` : ''}, sel:${lastPollDiag.matchedSelector || 'none'}, len:${lastPollDiag.lastText?.length || 0}${lastPollDiag.domHint ? `, ${lastPollDiag.domHint}` : ''}]`
     : '';
   throw new Error(`等待网页版回复超时（150 秒），请检查标签页或自定义回复选择器${diag}`);
 }
