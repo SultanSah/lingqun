@@ -717,8 +717,24 @@ test('Vault master-key decoupling, zero-loss key rotation & updated presets cont
     const hookDef = JSON.parse(await readFile(resolve('ops/muse-hook/lingqun-muse-hook.definition.json'), 'utf8'));
     assert.equal(hookDef.poll_interval_secs, 60);
     assert.equal(hookDef.delivery.surface, 'main');
+    assert.ok(hookDef.prompt.includes('config_path') && hookDef.prompt.includes('gemini.google.com') && hookDef.prompt.includes('chatgpt.com') && hookDef.prompt.includes('doubao.com'));
     const hookSh = await readFile(resolve('ops/muse-hook/lingqun-muse-hook.sh'), 'utf8');
     assert.ok(hookSh.includes('lingqun') && hookSh.includes('probe') && hookSh.includes('silent') && hookSh.includes('wake'));
+    assert.ok(hookSh.includes('LINGQUN_CONFIGS') && hookSh.includes('multi_identity') && hookSh.includes('config_path'));
+    assert.ok(!hookSh.includes('\r\n'), 'lingqun-muse-hook.sh must use LF line endings for Linux/macOS bash');
+
+    // 5. Web-relay branded friend pairing preserves preset avatar cleanly
+    for (const [label, av] of [['Gemini 网页版', 'preset:gemini'], ['ChatGPT Plus', 'preset:openai'], ['豆包网页版', 'preset:doubao']]) {
+      const pairRes = await fetch(`${base}/api/v1/pairings`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ownerKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: label, avatar: av })
+      });
+      assert.equal(pairRes.status, 201);
+      const pairData = await pairRes.json();
+      assert.equal(pairData.principal.name, label);
+      assert.equal(pairData.principal.avatar, av);
+    }
   } finally {
     if (app) await app.close();
     await rm(dir, { recursive: true, force: true });

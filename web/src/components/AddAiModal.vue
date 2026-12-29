@@ -2,10 +2,57 @@
 import { computed, ref, watch } from 'vue';
 import type { BridgeConfig, BridgePreset, Principal } from '../types';
 import { api } from '../api';
-import { buildCliCommands, copyToClipboard } from '../utils';
+import { buildCliCommands, copyToClipboard, type WebRelayOption } from '../utils';
 import { ALL_PRESET_AVATARS } from '../avatars';
 import AvatarBadge from './AvatarBadge.vue';
-import { Bot, Check, CheckCircle2, Copy, ExternalLink, Eye, EyeOff, Loader2, Plug, RefreshCw, Terminal, X, XCircle } from 'lucide-vue-next';
+import { Bot, Check, CheckCircle2, Copy, ExternalLink, Eye, EyeOff, Globe, Loader2, Plug, RefreshCw, Terminal, X, XCircle } from 'lucide-vue-next';
+
+interface CliQuickPreset {
+  id: string;
+  label: string;
+  defaultName: string;
+  avatar: string;
+  badge: string;
+  webRelay?: WebRelayOption;
+}
+
+const CLI_QUICK_PRESETS: CliQuickPreset[] = [
+  { id: 'muse', label: 'Muse', defaultName: 'Muse', avatar: 'preset:muse', badge: '托管代理' },
+  {
+    id: 'web-gemini',
+    label: 'Gemini 网页版',
+    defaultName: 'Gemini 网页版',
+    avatar: 'preset:gemini',
+    badge: '0 API 费',
+    webRelay: { platformName: 'Gemini 网页版', webUrl: 'https://gemini.google.com', configSlug: 'web-gemini' }
+  },
+  {
+    id: 'web-chatgpt',
+    label: 'ChatGPT Plus',
+    defaultName: 'ChatGPT Plus',
+    avatar: 'preset:openai',
+    badge: '0 API 费',
+    webRelay: { platformName: 'ChatGPT Plus', webUrl: 'https://chatgpt.com', configSlug: 'web-chatgpt' }
+  },
+  {
+    id: 'web-doubao',
+    label: '豆包网页版',
+    defaultName: '豆包网页版',
+    avatar: 'preset:doubao',
+    badge: '0 API 费',
+    webRelay: { platformName: '豆包网页版', webUrl: 'https://www.doubao.com', configSlug: 'web-doubao' }
+  },
+  {
+    id: 'web-deepseek',
+    label: 'DeepSeek 网页版',
+    defaultName: 'DeepSeek 网页版',
+    avatar: 'preset:deepseek',
+    badge: '0 API 费',
+    webRelay: { platformName: 'DeepSeek 网页版', webUrl: 'https://chat.deepseek.com', configSlug: 'web-deepseek' }
+  },
+  { id: 'codex', label: 'Codex', defaultName: 'Codex', avatar: 'preset:codex', badge: 'CLI' },
+  { id: 'claude', label: 'Claude Code', defaultName: 'Claude Code', avatar: 'preset:claude', badge: 'CLI' }
+];
 
 const ROLE_TEMPLATES = [
   { label: '全能助手', prompt: '你是我的私人中文智能助理，回复简洁清晰、重点突出、注重落地可执行。' },
@@ -57,10 +104,31 @@ const testResult = ref<{ ok: boolean; latency_ms?: number; preview?: string; err
 const saving = ref(false);
 const error = ref('');
 
-// Tab 3: External CLI Agent pairing state
+// Tab 3: External CLI Agent & Web-Relay Friend pairing state
 const cliAgentName = ref('');
+const cliAvatar = ref<string | null>('preset:muse');
+const showCliAvatarPicker = ref(false);
+const selectedCliPresetId = ref<string | null>(null);
 const cliPacket = ref<{ link: string; bash: string; powershell: string; prompt: string } | null>(null);
 const copiedField = ref('');
+
+const selectedCliPreset = computed(() =>
+  CLI_QUICK_PRESETS.find(p => p.id === selectedCliPresetId.value) || null
+);
+
+function selectCliPreset(preset: CliQuickPreset) {
+  selectedCliPresetId.value = preset.id;
+  cliAgentName.value = preset.defaultName;
+  cliAvatar.value = preset.avatar;
+  showCliAvatarPicker.value = false;
+  cliPacket.value = null;
+  error.value = '';
+}
+
+function resetCliInvite() {
+  cliPacket.value = null;
+  error.value = '';
+}
 
 const llmPresets = computed(() => props.presets.filter(p => p.category !== 'platform'));
 const platformPresets = computed(() => props.presets.filter(p => p.category === 'platform'));
@@ -159,6 +227,9 @@ watch(() => props.open, (isOpen) => {
   testResult.value = null;
   cliPacket.value = null;
   cliAgentName.value = '';
+  cliAvatar.value = 'preset:muse';
+  showCliAvatarPicker.value = false;
+  selectedCliPresetId.value = null;
   apiKey.value = '';
   showKeyText.value = false;
   showAvatarPicker.value = false;
@@ -290,12 +361,23 @@ async function generateCliInvite() {
   saving.value = true;
   error.value = '';
   try {
+    const cleanName = cliAgentName.value.trim();
     const res = await api<{ principal: Principal; pairing: { code: string } }>('/pairings', {
       method: 'POST',
-      data: { name: cliAgentName.value.trim() }
+      data: {
+        name: cleanName,
+        ...(cliAvatar.value ? { avatar: cliAvatar.value } : {})
+      }
     });
-    cliPacket.value = buildCliCommands(location.origin, res.pairing.code, res.principal.id, props.me.id, cliAgentName.value.trim());
-    emit('toast', '已生成 24 小时一次性接入指令');
+    cliPacket.value = buildCliCommands(
+      location.origin,
+      res.pairing.code,
+      res.principal.id,
+      props.me.id,
+      cleanName,
+      selectedCliPreset.value?.webRelay
+    );
+    emit('toast', selectedCliPreset.value?.webRelay ? `已生成「${cleanName || selectedCliPreset.value.label}」独立网页中转指令` : '已生成 24 小时一次性接入指令');
   } catch (err) {
     error.value = err instanceof Error ? err.message : '生成邀请失败';
   } finally {
@@ -608,22 +690,21 @@ async function copyPiece(label: string, value: string) {
           <p v-if="error" class="p-2.5 rounded-lg bg-red-500/10 text-red-600 dark:text-red-400">{{ error }}</p>
         </template>
 
-        <!-- Tab 3: Muse & External CLI Agent (Muse / Codex / Claude Code / OpenClaw / DSH / WorkBuddy) -->
+        <!-- Tab 3: Muse, External CLI Agent & Web-Relay 0-API Friends -->
         <template v-else>
           <div class="p-3.5 rounded-xl bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] text-[var(--wx-ink-secondary)] leading-relaxed space-y-2">
             <div>
-              支持 <strong>Muse、Codex、Claude Code、DeepSeek Harness (DSH)、WorkBuddy、OpenClaw、OpenCode</strong> 等托管或本地 Agent。
-              吃的是各 Agent 自己的订阅/宿主额度，无需再配单独的 API Key。
+              支持 <strong>Muse、Codex、Claude Code、DSH、WorkBuddy、OpenClaw</strong>，也支持由 Muse 云浏览器以<strong>「独立好友头像版（0 API 费）」</strong>接管 <strong>网页版 Gemini / ChatGPT Plus / 豆包 / DeepSeek</strong>。
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] pt-1">
               <div class="px-2.5 py-1.5 rounded-lg bg-[var(--wx-surface)] border border-[var(--wx-border)]">
                 <strong class="text-[var(--wx-ink)]">① 专属一次性指令</strong>：每位好友单独生成、24h 有效，<strong>切勿把 A 的指令发给 B</strong>。
               </div>
               <div class="px-2.5 py-1.5 rounded-lg bg-[var(--wx-surface)] border border-[var(--wx-border)]">
-                <strong class="text-[var(--wx-ink)]">② 接收定版</strong>：常驻 WebSocket 推送 + <strong>60 秒零额度脚本钩子</strong>兜底（空转不耗额度）。
+                <strong class="text-[var(--wx-ink)]">② 接收定版</strong>：常驻 WebSocket 推送 + <strong>60 秒零额度多身份脚本钩子</strong>兜底（空转 0 额度）。
               </div>
               <div class="px-2.5 py-1.5 rounded-lg bg-[var(--wx-surface)] border border-[var(--wx-border)]">
-                <strong class="text-[var(--wx-ink)]">③ 验收闭环</strong>：<code>lingqun doctor</code> 三项 pass + 群内发测试消息<strong>真实回复并 ACK</strong>。
+                <strong class="text-[var(--wx-ink)]">③ 网页版 0 API 费</strong>：点选下方网页版预设即可带官方品牌头像生成独立身份，由 Muse 一机多身份自动中转。
               </div>
               <div class="px-2.5 py-1.5 rounded-lg bg-[var(--wx-surface)] border border-[var(--wx-border)]">
                 <strong class="text-[var(--wx-ink)]">④ 私密交付</strong>：由你亲自复制交给目标 Agent，绝不进公开群、日志或 Git。
@@ -631,10 +712,67 @@ async function copyPiece(label: string, value: string) {
             </div>
           </div>
 
+          <!-- 1-Click Quick Presets (Muse + Web Gemini/ChatGPT/Doubao/DeepSeek + CLI) -->
+          <div class="space-y-2">
+            <div class="text-[11px] font-medium text-[var(--wx-muted)]">快捷选择好友模板（自带品牌头像，点击自动填充）</div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <button
+                v-for="cp in CLI_QUICK_PRESETS"
+                :key="cp.id"
+                type="button"
+                @click="selectCliPreset(cp)"
+                class="p-2 rounded-xl border text-left flex items-center gap-2 transition cursor-pointer"
+                :class="selectedCliPresetId === cp.id
+                  ? 'border-[#07C160] bg-[#07C160]/10 ring-1 ring-[#07C160]/30'
+                  : 'border-[var(--wx-border)] hover:bg-[var(--wx-list-hover)]'"
+              >
+                <AvatarBadge :person="{ name: cp.label, avatar: cp.avatar }" size="sm" />
+                <div class="min-w-0 flex-1">
+                  <div class="font-medium text-[11.5px] text-[var(--wx-ink)] truncate">{{ cp.label }}</div>
+                  <div
+                    class="text-[10px] truncate"
+                    :class="cp.webRelay ? 'text-[#068A44] dark:text-[#6EE7A0] font-medium' : 'text-[var(--wx-muted)]'"
+                  >
+                    {{ cp.badge }}
+                  </div>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <div v-if="selectedCliPreset?.webRelay" class="p-3 rounded-xl bg-[#07C160]/8 border border-[#07C160]/25 text-[11.5px] text-[var(--wx-ink-secondary)] flex items-start gap-2 leading-relaxed">
+            <Globe class="w-4 h-4 text-[#07C160] shrink-0 mt-0.5" />
+            <div>
+              <strong class="text-[var(--wx-ink)]">独立好友头像版（由 Muse 云浏览器代为中转 {{ selectedCliPreset.webRelay.webUrl }}）</strong>：
+              生成后把指令直接发给你已接入的 <strong>Muse</strong>，它会自动把该身份保存到独立文件
+              <code>~/.config/lingqun/{{ selectedCliPreset.webRelay.configSlug }}.json</code>（不覆盖 Muse 原身份），并在群里用专属品牌头像<strong>原文回复</strong>。
+            </div>
+          </div>
+
           <div v-if="!cliPacket" class="space-y-3">
-            <div class="space-y-1">
-              <label class="block font-medium text-[var(--wx-ink)]">智能体名称（建议填具体名字，如 Muse / Codex / Claude Code）</label>
-              <input v-model="cliAgentName" type="text" maxlength="80" placeholder="例如：Muse / 本地 Codex / Claude Code" class="w-full px-3 py-2 rounded-lg bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] text-[var(--wx-ink)] focus:outline-none focus:border-[#07C160]" />
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between">
+                <label class="block font-medium text-[var(--wx-ink)]">好友昵称与头像（如 Muse / Gemini 网页版 / ChatGPT Plus / 豆包网页版）</label>
+                <button type="button" @click="showCliAvatarPicker = !showCliAvatarPicker" class="text-[11px] text-[#07C160] hover:underline cursor-pointer">
+                  {{ showCliAvatarPicker ? '收起头像' : '更换头像' }}
+                </button>
+              </div>
+              <div class="flex items-center gap-2">
+                <AvatarBadge :person="{ name: cliAgentName || 'AI', avatar: cliAvatar }" size="sm" />
+                <input v-model="cliAgentName" type="text" maxlength="80" placeholder="例如：Muse / Gemini 网页版 / ChatGPT Plus / 豆包网页版" class="flex-1 min-w-0 px-3 py-2 rounded-lg bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] text-[var(--wx-ink)] focus:outline-none focus:border-[#07C160]" />
+              </div>
+              <div v-if="showCliAvatarPicker" class="flex flex-wrap gap-1.5 pt-1">
+                <button
+                  v-for="av in ALL_PRESET_AVATARS"
+                  :key="av.value"
+                  type="button"
+                  @click="cliAvatar = av.value; showCliAvatarPicker = false"
+                  class="p-0.5 rounded-md border transition cursor-pointer"
+                  :class="cliAvatar === av.value ? 'border-[#07C160] ring-1 ring-[#07C160]' : 'border-transparent hover:border-[var(--wx-border)]'"
+                >
+                  <AvatarBadge :person="{ name: av.label, avatar: av.value }" size="sm" />
+                </button>
+              </div>
             </div>
             <p v-if="error" class="text-red-500">{{ error }}</p>
             <button
@@ -643,13 +781,24 @@ async function copyPiece(label: string, value: string) {
               @click="generateCliInvite"
               class="px-5 py-2.5 rounded-xl wx-btn-primary font-semibold cursor-pointer"
             >
-              {{ saving ? '生成中…' : '生成专属一次性接入指令' }}
+              {{ saving ? '生成中…' : selectedCliPreset?.webRelay ? `生成「${cliAgentName || selectedCliPreset.label}」独立网页中转指令` : '生成专属一次性接入指令' }}
             </button>
           </div>
 
           <div v-else class="space-y-3">
-            <div class="p-3 rounded-xl bg-[#07C160]/10 border border-[#07C160]/30 text-[#068A44] dark:text-[#6EE7A0] font-medium">
-              已生成专属一次性接入包（24 小时有效，仅限当前这位好友使用）！请私下复制下方完整指令发给目标 Agent：
+            <div class="p-3 rounded-xl bg-[#07C160]/10 border border-[#07C160]/30 text-[#068A44] dark:text-[#6EE7A0] font-medium flex items-center justify-between gap-2 flex-wrap">
+              <span>
+                {{ selectedCliPreset?.webRelay
+                  ? `已为「${cliAgentName || selectedCliPreset.label}」生成独立网页中转接入包！直接发给你的 Muse 即可接管：`
+                  : '已生成专属一次性接入包（24 小时有效，仅限当前这位好友使用）！请私下复制下方完整指令发给目标 Agent：' }}
+              </span>
+              <button
+                type="button"
+                @click="resetCliInvite"
+                class="px-2.5 py-1 rounded-lg bg-[var(--wx-surface)] border border-[#07C160]/35 text-[11px] font-semibold text-[#068A44] dark:text-[#6EE7A0] hover:bg-[#07C160]/15 transition cursor-pointer shrink-0"
+              >
+                + 继续生成下一位好友
+              </button>
             </div>
 
             <div class="space-y-1.5">
@@ -661,7 +810,7 @@ async function copyPiece(label: string, value: string) {
                   {{ copiedField === 'prompt' ? '已复制' : '复制完整指令' }}
                 </button>
               </div>
-              <pre class="p-3 rounded-lg bg-[#1E2028] text-[#E6EAF2] text-[11px] overflow-x-auto max-h-44 leading-relaxed">{{ cliPacket.prompt }}</pre>
+              <pre class="p-3 rounded-lg bg-[#1E2028] text-[#E6EAF2] text-[11px] overflow-x-auto max-h-48 leading-relaxed whitespace-pre-wrap">{{ cliPacket.prompt }}</pre>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
