@@ -663,6 +663,20 @@ test('Security & packaging integrity: SSRF blocks loopback on cloud mode, CSP-cl
   }
   const listenerSrc = await readFile(resolve('scripts/listener-process.mjs'), 'utf8');
   assert.ok(listenerSrc.includes('watchBackoffMs'), 'listener-process.mjs must apply exponential backoff to watch restarts');
+
+  // 7. runtime-host.mjs must work cleanly on Windows (named pipe, skip POSIX mode bits) as well as POSIX!
+  const { serveChecks, forwardCheck } = await import('../scripts/runtime-host.mjs');
+  let checkTriggered = 0;
+  const hostKey = `lingqun-test-host-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const closeChecks = await serveChecks(hostKey, async () => { checkTriggered++; });
+  try {
+    const fwd = await forwardCheck(hostKey);
+    assert.deepEqual(fwd, { forwarded: true, awaiting_processing: true });
+    await new Promise(r => setTimeout(r, 30));
+    assert.equal(checkTriggered, 1, 'forwarded check must invoke local runtime handler');
+  } finally {
+    await closeChecks();
+  }
 });
 
 test('Vault master-key decoupling, zero-loss key rotation & updated presets contract', async () => {

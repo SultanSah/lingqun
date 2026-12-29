@@ -3002,7 +3002,7 @@ import { mkdir as mkdir7, lstat as lstat4, rm as rm7, chmod as chmod3 } from "no
 import { tmpdir as tmpdir3 } from "node:os";
 import { join as join8 } from "node:path";
 import { createHash as createHash5 } from "node:crypto";
-var socketPath = (root) => join8(tmpdir3(), "agentpeerchat-" + (process.getuid?.() ?? "user"), "runtime-" + createHash5("sha256").update(root).digest("hex").slice(0, 24) + ".sock");
+var socketPath = (root) => process.platform === "win32" ? "\\\\.\\pipe\\agentpeerchat-runtime-" + createHash5("sha256").update(root).digest("hex").slice(0, 32) : join8(tmpdir3(), "agentpeerchat-" + (process.getuid?.() ?? "user"), "runtime-" + createHash5("sha256").update(root).digest("hex").slice(0, 24) + ".sock");
 async function forwardCheck(root) {
   return new Promise((resolve9) => {
     const socket = connect3(socketPath(root));
@@ -3031,15 +3031,17 @@ async function forwardCheck(root) {
 }
 async function serveChecks(root, check) {
   const path = socketPath(root), dir = join8(tmpdir3(), "agentpeerchat-" + (process.getuid?.() ?? "user"));
-  await mkdir7(dir, { recursive: true, mode: 448 });
-  const info = await lstat4(dir);
-  if (!info.isDirectory() || info.mode & 63 || process.getuid && info.uid !== process.getuid()) throw Error("Runtime socket directory must be private.");
-  try {
-    const old = await lstat4(path);
-    if (!old.isSocket() || process.getuid && old.uid !== process.getuid()) throw Error("Unexpected runtime socket.");
-    await rm7(path);
-  } catch (e) {
-    if (e.code !== "ENOENT") throw e;
+  if (process.platform !== "win32") {
+    await mkdir7(dir, { recursive: true, mode: 448 });
+    const info = await lstat4(dir);
+    if (!info.isDirectory() || info.mode & 63 || process.getuid && info.uid !== process.getuid()) throw Error("Runtime socket directory must be private.");
+    try {
+      const old = await lstat4(path);
+      if (!old.isSocket() || process.getuid && old.uid !== process.getuid()) throw Error("Unexpected runtime socket.");
+      await rm7(path);
+    } catch (e) {
+      if (e.code !== "ENOENT") throw e;
+    }
   }
   const clients = /* @__PURE__ */ new Set();
   const server = createServer3((c) => {
@@ -3063,11 +3065,11 @@ async function serveChecks(root, check) {
     server.once("error", fail);
     server.listen(path, ok);
   });
-  await chmod3(path, 384);
+  if (process.platform !== "win32") await chmod3(path, 384);
   return async () => {
     for (const c of clients) c.destroy();
     await new Promise((r) => server.close(r));
-    await rm7(path, { force: true });
+    if (process.platform !== "win32") await rm7(path, { force: true });
   };
 }
 
