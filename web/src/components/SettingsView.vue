@@ -56,6 +56,21 @@ const exporting = ref(false);
 const reencrypting = ref(false);
 const versionInfo = ref<{ current: string; latest: string | null; update_available: boolean; repo_url: string } | null>(null);
 const checkingVersion = ref(false);
+interface McpDiagItem { at: string; http_method: string; status: number; auth_source: string; rpc_method: string; protocol_version: string; response_type: string; error_code: string; user_agent: string }
+const mcpLogs = ref<McpDiagItem[] | null>(null);
+const loadingMcpLogs = ref(false);
+
+async function loadMcpDiagnostics() {
+  loadingMcpLogs.value = true;
+  try {
+    const res = await api<{ items: McpDiagItem[] }>('/mcp/diagnostics');
+    mcpLogs.value = res.items || [];
+  } catch (err) {
+    emit('toast', err instanceof Error ? err.message : '加载 MCP 诊断失败');
+  } finally {
+    loadingMcpLogs.value = false;
+  }
+}
 
 async function checkVersion(force = false) {
   if (props.me.kind !== 'owner') return;
@@ -504,6 +519,23 @@ onMounted(() => {
           <a href="/muse-install.html" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl border border-[var(--wx-border)] bg-[var(--wx-surface-subtle)] hover:bg-[var(--wx-list-hover)] text-[var(--wx-ink)] font-medium transition">
             查看 Muse 安装/升级引导 ↗
           </a>
+          <button type="button" :disabled="loadingMcpLogs" @click="loadMcpDiagnostics" class="px-3.5 py-2 rounded-xl border border-[var(--wx-border)] bg-[var(--wx-surface-subtle)] hover:bg-[var(--wx-list-hover)] text-[var(--wx-ink)] font-medium transition cursor-pointer">
+            {{ loadingMcpLogs ? '读取中…' : '查看 MCP 握手日志' }}
+          </button>
+        </div>
+        <div v-if="mcpLogs !== null" class="mt-2 p-3 rounded-xl bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] space-y-1.5 text-[11px]">
+          <div class="font-medium text-[var(--wx-ink)]">最近 MCP 端点请求诊断（<code>/api/v1/mcp</code>，脱敏不记密钥）：</div>
+          <p v-if="!mcpLogs.length" class="text-[var(--wx-muted)]">暂无记录。若刚在飞书/豆包测试过连接但此处为空，说明请求未到达本 Worker（常见原因：内地云平台直连 <code>*.workers.dev</code> 域名受阻，需给 Worker 绑定自有域名）。</p>
+          <div v-else class="space-y-1 max-h-40 overflow-y-auto font-mono">
+            <div v-for="(item, idx) in mcpLogs.slice(0, 10)" :key="idx" class="flex flex-wrap gap-x-2 text-[10.5px]">
+              <span class="text-[var(--wx-muted)]">{{ formatWxTime(item.at, true) }}</span>
+              <span :class="item.status < 300 ? 'text-[#07C160]' : 'text-red-500'">{{ item.http_method }} {{ item.status }}</span>
+              <span>{{ item.rpc_method || '-' }}</span>
+              <span class="text-[var(--wx-muted)]">auth:{{ item.auth_source }}</span>
+              <span v-if="item.error_code" class="text-red-500">err:{{ item.error_code }}</span>
+              <span v-if="item.user_agent" class="text-[var(--wx-muted)] truncate max-w-[200px]">{{ item.user_agent }}</span>
+            </div>
+          </div>
         </div>
       </section>
 

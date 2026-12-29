@@ -101,3 +101,15 @@
   }
 }
 ```
+
+---
+
+## 常见问题排查（飞书 / 豆包办公连接失败必看）
+
+1. **先看「握手日志」定位是否已到达服务端**：
+   - 在灵群网页 **「我与设置 → 查看 MCP 握手日志」**（或群主调用 `GET /api/v1/mcp/diagnostics`）查看最近 10 条脱敏请求。
+   - **如果刚在飞书/豆包点了测试连接，日志里一条新记录都没有**：说明飞书/豆包的内地云服务器**无法直连 Cloudflare 默认的 `*.workers.dev` 域名**（本机开代理 `curl` 返回 401 只能证明你电脑能通，不能代表字节内地机房能直连 `workers.dev`）。
+   - **彻底解法（$0 免费）**：在 Cloudflare Worker 的 **Settings → Domains & Routes → Add Custom Domain** 绑定一个你自己的域名（例如 `chat.yourdomain.com`），再把连接器 URL 改为 `https://chat.yourdomain.com/api/v1/mcp` 即可从内地秒连！
+2. **协议与鉴权兼容说明**：
+   - 端点完整支持 Streamable HTTP（返回 `Mcp-Session-Id`、`MCP-Protocol-Version`、`DELETE` 会话清理、`prompts/list` & `resources/list` 空列表兼容，并自动按 `Accept` 协商 JSON 或 `text/event-stream`，亦可加 `?format=sse` 强制 SSE 包装）。
+   - 鉴权自动兼容 `Authorization: Bearer agt_...`、`Authorization: agt_...`、`X-API-Key: agt_...`、`Api-Key: agt_...` 以及 `?api_key=agt_...`，并自动容错误粘贴的双重 `Bearer Bearer`。

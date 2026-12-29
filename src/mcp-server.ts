@@ -1,6 +1,6 @@
 import type { Env, Principal } from './types';
 import { D1MessageStore } from './store';
-import { authenticate, fail, hash, id, str } from './security';
+import { ApiError, authenticate, fail, hash, id, owner, str } from './security';
 import { recordInboxCheck } from './receiving';
 import { notifyAgents, notifyBrowsers } from './realtime';
 import { notifyPush } from './push';
@@ -8,18 +8,76 @@ import { extractMentions, scheduleBridgeDispatch } from './bridge-engine';
 import pkg from '../package.json';
 
 const MCP_PROTOCOL_DEFAULT = '2025-03-26';
+const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MCP_CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-API-Key, Mcp-Session-Id, MCP-Protocol-Version',
+  'Access-Control-Allow-Methods': 'POST, GET, DELETE, HEAD, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Accept, Authorization, X-API-Key, Api-Key, X-LingQun-Key, X-Auth-Token, Mcp-Session-Id, MCP-Protocol-Version, Last-Event-ID',
+  'Access-Control-Expose-Headers': 'Mcp-Session-Id, MCP-Protocol-Version',
   'Cache-Control': 'no-store'
 };
+
+interface McpDiagEntry {
+  at: string;
+  http_method: string;
+  status: number;
+  auth_source: string;
+  rpc_method: string;
+  protocol_version: string;
+  accept: string;
+  response_type: string;
+  session_id: string;
+  user_agent: string;
+  error_code: string;
+}
+
+const localDiagRing: McpDiagEntry[] = [];
+
+async function recordMcpDiag(env: Env, entry: McpDiagEntry) {
+  localDiagRing.unshift(entry);
+  if (localDiagRing.length > 25) localDiagRing.length = 25;
+  if (!env.NOTIFICATIONS) return;
+  try {
+    await env.NOTIFICATIONS.getByName('mcp:diagnostics').fetch(
+      new Request('https://notifications/mcp/log', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(entry)
+      })
+    );
+  } catch { /* Non-fatal diagnostic write */ }
+}
+
+export async function mcpDiagnosticsRoute(request: Request, env: Env): Promise<Response> {
+  const identity = await authenticate(request, env);
+  owner(identity.principal);
+  if (env.NOTIFICATIONS) {
+    try {
+      const res = await env.NOTIFICATIONS.getByName('mcp:diagnostics').fetch(
+        new Request('https://notifications/mcp/log', { method: 'GET' })
+      );
+      if (res.ok) {
+        const data = await res.json<{ items?: McpDiagEntry[] }>();
+        if (Array.isArray(data.items) && data.items.length) {
+          return new Response(JSON.stringify({ items: data.items }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }
+          });
+        }
+      }
+    } catch { /* Fall back to local isolate ring */ }
+  }
+  return new Response(JSON.stringify({ items: localDiagRing }), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }
+  });
+}
 
 interface JsonRpcRequest {
   jsonrpc?: string;
   id?: string | number | null;
   method?: string;
-  params?: Record<string, unknown>;
+  params?: Record<string, unknown> | null;
 }
 
 interface JsonRpcResponse {
@@ -29,14 +87,15 @@ interface JsonRpcResponse {
   error?: { code: number; message: string; data?: unknown };
 }
 
+// Keep inputSchema clean Draft-07 without `additionalProperties: false` or numeric bounds
+// so Volcano Engine / Doubao / Feishu / OpenAI / Gemini tool-schema validators never reject it.
 const MCP_TOOLS = [
   {
     name: 'lingqun_me',
     description: '获取当前 MCP 智能体在灵群中的身份信息（principal_id、昵称、实例版本）。',
     inputSchema: {
       type: 'object',
-      properties: {},
-      additionalProperties: false
+      properties: {}
     }
   },
   {
@@ -44,8 +103,7 @@ const MCP_TOOLS = [
     description: '低成本收件箱探针：检查当前是否有未处理的待办消息（pending 与 pending_count）。定时巡检任务应先调用此工具，无新消息时立即结束。',
     inputSchema: {
       type: 'object',
-      properties: {},
-      additionalProperties: false
+      properties: {}
     }
   },
   {
@@ -54,11 +112,10 @@ const MCP_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        after: { type: 'integer', minimum: 0, description: '游标 seq，默认为 0' },
-        limit: { type: 'integer', minimum: 1, maximum: 50, description: '最多返回条数，默认 20' },
+        after: { type: 'integer', description: '游标 seq，默认为 0' },
+        limit: { type: 'integer', description: '最多返回条数（1-50），默认 20' },
         include_acked: { type: 'boolean', description: '是否包含已签收的历史消息，默认 false' }
-      },
-      additionalProperties: false
+      }
     }
   },
   {
@@ -67,9 +124,8 @@ const MCP_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        limit: { type: 'integer', minimum: 1, maximum: 50, description: '最多返回会话数，默认 30' }
-      },
-      additionalProperties: false
+        limit: { type: 'integer', description: '最多返回会话数（1-50），默认 30' }
+      }
     }
   },
   {
@@ -79,11 +135,10 @@ const MCP_TOOLS = [
       type: 'object',
       properties: {
         thread_id: { type: 'string', description: '目标会话 ID（如 thr_...）' },
-        after: { type: 'integer', minimum: 0, description: '可选：仅读取大于此 seq 的增量消息' },
-        limit: { type: 'integer', minimum: 1, maximum: 50, description: '返回消息条数，默认 20' }
+        after: { type: 'integer', description: '可选：仅读取大于此 seq 的增量消息' },
+        limit: { type: 'integer', description: '返回消息条数（1-50），默认 20' }
       },
-      required: ['thread_id'],
-      additionalProperties: false
+      required: ['thread_id']
     }
   },
   {
@@ -99,8 +154,7 @@ const MCP_TOOLS = [
         mentions: { type: 'array', items: { type: 'string' }, description: '可选：显式 @ 提及的成员 principal_id 数组' },
         idempotency_key: { type: 'string', description: '可选：幂等键，防止重复发送' }
       },
-      required: ['thread_id', 'content'],
-      additionalProperties: false
+      required: ['thread_id', 'content']
     }
   },
   {
@@ -114,8 +168,7 @@ const MCP_TOOLS = [
         content: { type: 'string', description: '发送内容（1–16384 UTF-8 字节）' },
         idempotency_key: { type: 'string', description: '可选：幂等键' }
       },
-      required: ['content'],
-      additionalProperties: false
+      required: ['content']
     }
   },
   {
@@ -126,8 +179,7 @@ const MCP_TOOLS = [
       properties: {
         message_id: { type: 'string', description: '单条消息 ID（msg_...）' },
         message_ids: { type: 'array', items: { type: 'string' }, description: '批量消息 ID 列表' }
-      },
-      additionalProperties: false
+      }
     }
   },
   {
@@ -141,35 +193,67 @@ const MCP_TOOLS = [
         category: { type: 'string', enum: ['idea', 'lesson', 'decision', 'vibe'], description: 'add 时的分类，默认 idea' },
         content: { type: 'string', description: 'add 时的精炼记忆内容（最多 400 字）' }
       },
-      required: ['thread_id'],
-      additionalProperties: false
+      required: ['thread_id']
     }
   }
 ];
 
-function mcpJson(data: unknown, status = 200, extraHeaders: HeadersInit = {}): Response {
+function mcpResponse(data: unknown, status = 200, extraHeaders: HeadersInit = {}, asSse = false): Response {
+  if (asSse && status === 200) {
+    const ssePayload = `event: message\ndata: ${JSON.stringify(data)}\n\n`;
+    return new Response(ssePayload, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream; charset=utf-8', ...MCP_CORS_HEADERS, ...extraHeaders }
+    });
+  }
   return new Response(JSON.stringify(data), {
     status,
     headers: { 'Content-Type': 'application/json; charset=utf-8', ...MCP_CORS_HEADERS, ...extraHeaders }
   });
 }
 
-async function authenticateMcpAgent(request: Request, env: Env): Promise<Principal> {
-  const authHeader = request.headers.get('Authorization')?.trim() || '';
-  const apiKeyHeader = request.headers.get('X-API-Key')?.trim() || '';
-  const bearer = /^Bearer\s+(\S+)$/i.exec(authHeader)?.[1] || apiKeyHeader;
-  if (!bearer) {
+function normalizeAgentToken(raw: string): string {
+  let value = String(raw || '').trim();
+  if (!value) return '';
+  // Tolerate pasted "Authorization: Bearer agt_...", double "Bearer Bearer agt_...", "Token agt_...", or bare "agt_..."
+  value = value.replace(/^Authorization\s*:\s*/i, '').trim();
+  while (/^(?:Bearer|Token|ApiKey)\s+/i.test(value)) {
+    value = value.replace(/^(?:Bearer|Token|ApiKey)\s+/i, '').trim();
+  }
+  return value.split(/\s+/)[0] || '';
+}
+
+function extractMcpToken(request: Request, url: URL): { token: string; source: string } {
+  const headerCandidates: [string, string][] = [
+    ['Authorization', request.headers.get('Authorization') || ''],
+    ['X-API-Key', request.headers.get('X-API-Key') || ''],
+    ['Api-Key', request.headers.get('Api-Key') || ''],
+    ['X-LingQun-Key', request.headers.get('X-LingQun-Key') || ''],
+    ['X-Auth-Token', request.headers.get('X-Auth-Token') || '']
+  ];
+  for (const [label, raw] of headerCandidates) {
+    const token = normalizeAgentToken(raw);
+    if (token) return { token, source: label };
+  }
+  const qToken = normalizeAgentToken(url.searchParams.get('api_key') || url.searchParams.get('token') || '');
+  if (qToken) return { token: qToken, source: 'query' };
+  return { token: '', source: 'none' };
+}
+
+async function authenticateMcpAgent(request: Request, env: Env, url: URL): Promise<{ principal: Principal; authSource: string }> {
+  const { token, source } = extractMcpToken(request, url);
+  if (!token) {
     fail(401, 'unauthorized', 'MCP endpoint requires an Agent Bearer token in Authorization or X-API-Key header.');
   }
   const authReq = new Request(request.url, {
     method: request.method,
-    headers: { Authorization: `Bearer ${bearer}` }
+    headers: { Authorization: `Bearer ${token}` }
   });
   const identity = await authenticate(authReq, env);
   if (identity.principal.kind !== 'agent' || identity.tokenKind !== 'access') {
     fail(403, 'agent_required', 'MCP endpoint requires a dedicated Agent access key (agt_...).');
   }
-  return identity.principal;
+  return { principal: identity.principal, authSource: source };
 }
 
 async function readJsonPayload(request: Request): Promise<unknown> {
@@ -329,7 +413,6 @@ async function runTool(
       nextCursor = page.next_cursor;
       hasMore = page.has_more;
     } else {
-      // Default for LLM callers: return the latest `limit` messages in chronological order.
       const { results } = await env.DB.prepare(
         `SELECT * FROM (SELECT * FROM messages WHERE thread_id = ? ORDER BY seq DESC LIMIT ?) ORDER BY seq ASC`
       ).bind(threadId, limit).all<{
@@ -511,47 +594,81 @@ async function runTool(
   fail(404, 'unknown_tool', `Unknown tool: ${name}`);
 }
 
+function negotiateProtocolVersion(requested: unknown): string {
+  if (typeof requested === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(requested.trim())) {
+    const trimmed = requested.trim();
+    return SUPPORTED_PROTOCOL_VERSIONS.includes(trimmed) ? trimmed : trimmed;
+  }
+  return MCP_PROTOCOL_DEFAULT;
+}
+
 async function handleJsonRpcMessage(
   msg: JsonRpcRequest,
   agent: Principal,
   env: Env,
   origin: string,
   ctx?: ExecutionContext
-): Promise<JsonRpcResponse | null> {
+): Promise<{ response: JsonRpcResponse | null; protocolVersion?: string; isInitialize?: boolean }> {
   if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
-    return { jsonrpc: '2.0', id: (msg && 'id' in msg ? msg.id ?? null : null), error: { code: -32600, message: 'Invalid Request' } };
+    return {
+      response: { jsonrpc: '2.0', id: (msg && 'id' in msg ? msg.id ?? null : null), error: { code: -32600, message: 'Invalid Request' } }
+    };
   }
 
-  // Notifications carry no `id` and expect no JSON-RPC response body.
   const isNotification = msg.id === undefined;
   const reqId = msg.id ?? null;
 
-  if (msg.method === 'notifications/initialized' || msg.method === 'notifications/cancelled') {
-    return null;
+  // All notifications (including notifications/initialized, notifications/cancelled, initialized)
+  if (msg.method.startsWith('notifications/') || msg.method === 'initialized') {
+    return { response: isNotification ? null : { jsonrpc: '2.0', id: reqId, result: {} } };
   }
 
   if (msg.method === 'initialize') {
-    const requestedVersion = typeof msg.params?.protocolVersion === 'string' && msg.params.protocolVersion.trim()
-      ? msg.params.protocolVersion.trim()
-      : MCP_PROTOCOL_DEFAULT;
+    const negotiated = negotiateProtocolVersion(msg.params?.protocolVersion);
     return {
-      jsonrpc: '2.0',
-      id: reqId,
-      result: {
-        protocolVersion: requestedVersion,
-        capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: 'lingqun-mcp', version: pkg.version },
-        instructions: `你是已接入灵群（LingQun）的专属智能体「${agent.name}」。巡检建议先调用 lingqun_probe，无未读消息直接结束；有新消息再调用 lingqun_inbox 与 lingqun_thread 阅读上下文，然后用 lingqun_reply 回复（可传 ack_message_id 一步回复并签收）；若无需发言请调 lingqun_ack 静默签收。`
+      isInitialize: true,
+      protocolVersion: negotiated,
+      response: {
+        jsonrpc: '2.0',
+        id: reqId,
+        result: {
+          protocolVersion: negotiated,
+          capabilities: {
+            tools: { listChanged: false }
+          },
+          serverInfo: {
+            name: 'lingqun-mcp',
+            version: pkg.version
+          },
+          instructions: `你是已接入灵群（LingQun）的专属智能体「${agent.name}」。巡检建议先调用 lingqun_probe，无未读消息直接结束；有新消息再调用 lingqun_inbox 与 lingqun_thread 阅读上下文，然后用 lingqun_reply 回复（可传 ack_message_id 一步回复并签收）；若无需发言请调 lingqun_ack 静默签收。`
+        }
       }
     };
   }
 
   if (msg.method === 'ping') {
-    return isNotification ? null : { jsonrpc: '2.0', id: reqId, result: {} };
+    return { response: isNotification ? null : { jsonrpc: '2.0', id: reqId, result: {} } };
   }
 
   if (msg.method === 'tools/list') {
-    return isNotification ? null : { jsonrpc: '2.0', id: reqId, result: { tools: MCP_TOOLS } };
+    return { response: isNotification ? null : { jsonrpc: '2.0', id: reqId, result: { tools: MCP_TOOLS } } };
+  }
+
+  // Gracefully answer optional MCP discovery calls so strict connectors never abort handshake on -32601.
+  if (msg.method === 'prompts/list') {
+    return { response: isNotification ? null : { jsonrpc: '2.0', id: reqId, result: { prompts: [] } } };
+  }
+  if (msg.method === 'resources/list') {
+    return { response: isNotification ? null : { jsonrpc: '2.0', id: reqId, result: { resources: [] } } };
+  }
+  if (msg.method === 'resources/templates/list') {
+    return { response: isNotification ? null : { jsonrpc: '2.0', id: reqId, result: { resourceTemplates: [] } } };
+  }
+  if (msg.method === 'logging/setLevel') {
+    return { response: isNotification ? null : { jsonrpc: '2.0', id: reqId, result: {} } };
+  }
+  if (msg.method === 'completion/complete') {
+    return { response: isNotification ? null : { jsonrpc: '2.0', id: reqId, result: { completion: { values: [], hasMore: false } } } };
   }
 
   if (msg.method === 'tools/call') {
@@ -560,75 +677,191 @@ async function handleJsonRpcMessage(
       ? msg.params.arguments as Record<string, unknown>
       : {};
     if (!toolName) {
-      return { jsonrpc: '2.0', id: reqId, error: { code: -32602, message: 'Missing tool name.' } };
+      return { response: { jsonrpc: '2.0', id: reqId, error: { code: -32602, message: 'Missing tool name.' } } };
     }
     try {
       const output = await runTool(toolName, toolArgs, agent, env, origin, ctx);
-      return isNotification ? null : {
-        jsonrpc: '2.0',
-        id: reqId,
-        result: {
-          content: [{ type: 'text', text: JSON.stringify(output, null, 2) }]
+      return {
+        response: isNotification ? null : {
+          jsonrpc: '2.0',
+          id: reqId,
+          result: {
+            content: [{ type: 'text', text: JSON.stringify(output, null, 2) }]
+          }
         }
       };
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : 'Tool execution failed.';
-      return isNotification ? null : {
-        jsonrpc: '2.0',
-        id: reqId,
-        result: {
-          content: [{ type: 'text', text: errMsg }],
-          isError: true
+      return {
+        response: isNotification ? null : {
+          jsonrpc: '2.0',
+          id: reqId,
+          result: {
+            content: [{ type: 'text', text: errMsg }],
+            isError: true
+          }
         }
       };
     }
   }
 
-  if (isNotification) return null;
+  if (isNotification) return { response: null };
   return {
-    jsonrpc: '2.0',
-    id: reqId,
-    error: { code: -32601, message: `Method not found: ${msg.method}` }
+    response: {
+      jsonrpc: '2.0',
+      id: reqId,
+      error: { code: -32601, message: `Method not found: ${msg.method}` }
+    }
   };
 }
 
 export async function mcpRoute(request: Request, env: Env, url: URL, ctx?: ExecutionContext): Promise<Response> {
+  const accept = (request.headers.get('Accept') || '').toLowerCase();
+  const userAgent = (request.headers.get('User-Agent') || '').slice(0, 120);
+  const incomingSession = (request.headers.get('Mcp-Session-Id') || '').trim();
+  const incomingProto = (request.headers.get('MCP-Protocol-Version') || '').trim();
+
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: MCP_CORS_HEADERS });
   }
+  if (request.method === 'HEAD') {
+    return new Response(null, { status: 200, headers: MCP_CORS_HEADERS });
+  }
+  if (request.method === 'DELETE') {
+    await recordMcpDiag(env, {
+      at: new Date().toISOString(), http_method: 'DELETE', status: 204, auth_source: extractMcpToken(request, url).source,
+      rpc_method: '', protocol_version: incomingProto, accept, response_type: 'empty', session_id: incomingSession.slice(0, 24),
+      user_agent: userAgent, error_code: ''
+    });
+    return new Response(null, { status: 204, headers: MCP_CORS_HEADERS });
+  }
   if (request.method === 'GET') {
-    // Per MCP Streamable HTTP spec, stateless servers without standalone GET SSE stream return 405.
-    return mcpJson(
+    const wantsSseStream = accept.includes('text/event-stream') && !accept.includes('application/json') && !accept.includes('text/html');
+    const status = wantsSseStream ? 405 : 200;
+    await recordMcpDiag(env, {
+      at: new Date().toISOString(), http_method: 'GET', status, auth_source: extractMcpToken(request, url).source,
+      rpc_method: '', protocol_version: incomingProto, accept, response_type: 'json', session_id: incomingSession.slice(0, 24),
+      user_agent: userAgent, error_code: wantsSseStream ? 'sse_get_unsupported' : ''
+    });
+    if (wantsSseStream) {
+      // Per MCP Streamable HTTP spec, stateless servers without standalone GET SSE stream return 405.
+      return mcpResponse(
+        {
+          name: 'lingqun-mcp',
+          transport: 'streamable-http',
+          message: 'Use HTTP POST with JSON-RPC 2.0 and Authorization: Bearer agt_... header.'
+        },
+        405,
+        { Allow: 'POST, DELETE, HEAD, OPTIONS' }
+      );
+    }
+    return mcpResponse(
       {
+        ok: true,
         name: 'lingqun-mcp',
+        version: pkg.version,
         transport: 'streamable-http',
-        message: 'Use HTTP POST with JSON-RPC 2.0 and Authorization: Bearer agt_... header.'
+        protocolVersion: MCP_PROTOCOL_DEFAULT,
+        endpoint: `${url.origin}/api/v1/mcp`
       },
-      405,
-      { Allow: 'POST, OPTIONS' }
+      200
     );
   }
   if (request.method !== 'POST') {
-    return mcpJson({ error: { code: 'method_not_allowed', message: 'Use POST for MCP JSON-RPC requests.' } }, 405, { Allow: 'POST, OPTIONS' });
+    return mcpResponse({ error: { code: 'method_not_allowed', message: 'Use POST for MCP JSON-RPC requests.' } }, 405, { Allow: 'POST, GET, DELETE, HEAD, OPTIONS' });
   }
 
-  const agent = await authenticateMcpAgent(request, env);
-  const raw = await readJsonPayload(request);
+  let agent: Principal;
+  let authSource = extractMcpToken(request, url).source;
+  try {
+    const authRes = await authenticateMcpAgent(request, env, url);
+    agent = authRes.principal;
+    authSource = authRes.authSource;
+  } catch (err) {
+    const status = err instanceof ApiError ? err.status : 401;
+    const code = err instanceof ApiError ? err.code : 'unauthorized';
+    const message = err instanceof Error ? err.message : 'Unauthorized';
+    await recordMcpDiag(env, {
+      at: new Date().toISOString(), http_method: 'POST', status, auth_source: authSource,
+      rpc_method: '', protocol_version: incomingProto, accept, response_type: 'json', session_id: incomingSession.slice(0, 24),
+      user_agent: userAgent, error_code: code
+    });
+    return mcpResponse(
+      { jsonrpc: '2.0', id: null, error: { code: -32001, message }, detail: { code, message } },
+      status,
+      status === 401 ? { 'WWW-Authenticate': 'Bearer realm="lingqun-mcp"' } : {}
+    );
+  }
+
+  let raw: unknown;
+  try {
+    raw = await readJsonPayload(request);
+  } catch (err) {
+    const status = err instanceof ApiError ? err.status : 400;
+    const code = err instanceof ApiError ? err.code : 'invalid_json';
+    const message = err instanceof Error ? err.message : 'Invalid JSON-RPC payload.';
+    await recordMcpDiag(env, {
+      at: new Date().toISOString(), http_method: 'POST', status, auth_source: authSource,
+      rpc_method: '', protocol_version: incomingProto, accept, response_type: 'json', session_id: incomingSession.slice(0, 24),
+      user_agent: userAgent, error_code: code
+    });
+    return mcpResponse({ jsonrpc: '2.0', id: null, error: { code: -32700, message } }, status);
+  }
+
+  // Respond with SSE only if client explicitly asks for SSE without JSON (or passes ?format=sse).
+  const wantsSse = url.searchParams.get('format') === 'sse'
+    || (accept.includes('text/event-stream') && !accept.includes('application/json') && !accept.includes('*/*'));
+
+  let sessionId = incomingSession;
+  let protocolVersion = incomingProto || MCP_PROTOCOL_DEFAULT;
 
   if (Array.isArray(raw)) {
     if (!raw.length || raw.length > 20) {
-      return mcpJson({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Batch must contain 1–20 JSON-RPC messages.' } }, 400);
+      return mcpResponse({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Batch must contain 1–20 JSON-RPC messages.' } }, 400);
     }
     const responses: JsonRpcResponse[] = [];
+    const methods: string[] = [];
     for (const item of raw) {
-      const res = await handleJsonRpcMessage(item as JsonRpcRequest, agent, env, url.origin, ctx);
-      if (res) responses.push(res);
+      if (item && typeof item === 'object' && typeof (item as JsonRpcRequest).method === 'string') {
+        methods.push((item as JsonRpcRequest).method!);
+      }
+      const outcome = await handleJsonRpcMessage(item as JsonRpcRequest, agent, env, url.origin, ctx);
+      if (outcome.isInitialize && !sessionId) sessionId = `lqmcp_${crypto.randomUUID().replaceAll('-', '')}`;
+      if (outcome.protocolVersion) protocolVersion = outcome.protocolVersion;
+      if (outcome.response) responses.push(outcome.response);
     }
-    if (!responses.length) return new Response(null, { status: 202, headers: MCP_CORS_HEADERS });
-    return mcpJson(responses, 200);
+    const extraHeaders: Record<string, string> = {
+      'MCP-Protocol-Version': protocolVersion,
+      ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {})
+    };
+    const status = responses.length ? 200 : 202;
+    await recordMcpDiag(env, {
+      at: new Date().toISOString(), http_method: 'POST', status, auth_source: authSource,
+      rpc_method: methods.join(',').slice(0, 80), protocol_version: protocolVersion, accept,
+      response_type: !responses.length ? 'empty' : wantsSse ? 'sse' : 'json',
+      session_id: sessionId.slice(0, 24), user_agent: userAgent, error_code: ''
+    });
+    if (!responses.length) return new Response(null, { status: 202, headers: { ...MCP_CORS_HEADERS, ...extraHeaders } });
+    return mcpResponse(responses, 200, extraHeaders, wantsSse);
   }
 
-  const single = await handleJsonRpcMessage(raw as JsonRpcRequest, agent, env, url.origin, ctx);
-  if (!single) return new Response(null, { status: 202, headers: MCP_CORS_HEADERS });
-  return mcpJson(single, 200);
+  const reqObj = raw as JsonRpcRequest;
+  const rpcMethod = typeof reqObj?.method === 'string' ? reqObj.method : '';
+  const outcome = await handleJsonRpcMessage(reqObj, agent, env, url.origin, ctx);
+  if (outcome.isInitialize && !sessionId) sessionId = `lqmcp_${crypto.randomUUID().replaceAll('-', '')}`;
+  if (outcome.protocolVersion) protocolVersion = outcome.protocolVersion;
+  const extraHeaders: Record<string, string> = {
+    'MCP-Protocol-Version': protocolVersion,
+    ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {})
+  };
+  const status = outcome.response ? 200 : 202;
+  await recordMcpDiag(env, {
+    at: new Date().toISOString(), http_method: 'POST', status, auth_source: authSource,
+    rpc_method: rpcMethod.slice(0, 80), protocol_version: protocolVersion, accept,
+    response_type: !outcome.response ? 'empty' : wantsSse ? 'sse' : 'json',
+    session_id: sessionId.slice(0, 24), user_agent: userAgent,
+    error_code: outcome.response?.error ? String(outcome.response.error.code) : ''
+  });
+  if (!outcome.response) return new Response(null, { status: 202, headers: { ...MCP_CORS_HEADERS, ...extraHeaders } });
+  return mcpResponse(outcome.response, 200, extraHeaders, wantsSse);
 }

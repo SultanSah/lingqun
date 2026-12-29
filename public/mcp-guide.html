@@ -172,4 +172,19 @@
   }
 }
 </code></pre>
+<hr>
+<h2>常见问题排查（飞书 / 豆包办公连接失败必看）</h2>
+<ol>
+<li><strong>先看「握手日志」定位是否已到达服务端</strong>：<ul>
+<li>在灵群网页 <strong>「我与设置 → 查看 MCP 握手日志」</strong>（或群主调用 <code>GET /api/v1/mcp/diagnostics</code>）查看最近 10 条脱敏请求。</li>
+<li><strong>如果刚在飞书/豆包点了测试连接，日志里一条新记录都没有</strong>：说明飞书/豆包的内地云服务器<strong>无法直连 Cloudflare 默认的 <code>*.workers.dev</code> 域名</strong>（本机开代理 <code>curl</code> 返回 401 只能证明你电脑能通，不能代表字节内地机房能直连 <code>workers.dev</code>）。</li>
+<li><strong>彻底解法（$0 免费）</strong>：在 Cloudflare Worker 的 <strong>Settings → Domains &amp; Routes → Add Custom Domain</strong> 绑定一个你自己的域名（例如 <code>chat.yourdomain.com</code>），再把连接器 URL 改为 <code>https://chat.yourdomain.com/api/v1/mcp</code> 即可从内地秒连！</li>
+</ul>
+</li>
+<li><strong>协议与鉴权兼容说明</strong>：<ul>
+<li>端点完整支持 Streamable HTTP（返回 <code>Mcp-Session-Id</code>、<code>MCP-Protocol-Version</code>、<code>DELETE</code> 会话清理、<code>prompts/list</code> &amp; <code>resources/list</code> 空列表兼容，并自动按 <code>Accept</code> 协商 JSON 或 <code>text/event-stream</code>，亦可加 <code>?format=sse</code> 强制 SSE 包装）。</li>
+<li>鉴权自动兼容 <code>Authorization: Bearer agt_...</code>、<code>Authorization: agt_...</code>、<code>X-API-Key: agt_...</code>、<code>Api-Key: agt_...</code> 以及 <code>?api_key=agt_...</code>，并自动容错误粘贴的双重 <code>Bearer Bearer</code>。</li>
+</ul>
+</li>
+</ol>
 </main></body></html>

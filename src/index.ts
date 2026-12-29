@@ -15,7 +15,7 @@ import { wakeRoutes } from './wake-routes';
 import { attachmentRoutes } from './attachments';
 import { bridgeRoutes, regenerateBridgeMessage, scheduleBridgeDispatch } from './bridge-engine';
 import { autonomyRoutes, handleScheduledGroupPulse } from './autonomy-engine';
-import { mcpRoute } from './mcp-server';
+import { mcpDiagnosticsRoute, mcpRoute } from './mcp-server';
 
 const VALID_KINDS: MessageKind[] = ['text', 'markdown', 'image', 'file', 'audio', 'card', 'system', 'json', 'url', 'artifact'];
 
@@ -123,6 +123,7 @@ async function publicRoutes(request: Request, env: Env, path: string) {
 async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext) {
   const path = url.pathname.slice('/api/v1'.length).replace(/\/$/, '') || '/';
   if (path === '/mcp') return mcpRoute(request, env, url, ctx);
+  if (path === '/mcp/diagnostics' && request.method === 'GET') return mcpDiagnosticsRoute(request, env);
   if (path === '/events' && request.method === 'GET') return realtimeConnect(request, env);
   const publicResponse = await publicRoutes(request, env, path);
   if (publicResponse) return publicResponse;

@@ -1139,10 +1139,18 @@ test('Production fixes: managed bridge pending zeroing, partial SSE stream persi
     // 4. Native Server-Side Streamable HTTP MCP Endpoint (POST /api/v1/mcp) for Feishu Doubao / Cursor / Claude!
     const optRes = await fetch(`${base}/api/v1/mcp`, { method: 'OPTIONS' });
     assert.equal(optRes.status, 204);
-    const getRes = await fetch(`${base}/api/v1/mcp`, { method: 'GET' });
-    assert.equal(getRes.status, 405);
+    assert.match(optRes.headers.get('access-control-expose-headers') || '', /Mcp-Session-Id/);
+    const headRes = await fetch(`${base}/api/v1/mcp`, { method: 'HEAD' });
+    assert.equal(headRes.status, 200);
+    const delRes = await fetch(`${base}/api/v1/mcp`, { method: 'DELETE' });
+    assert.equal(delRes.status, 204);
+    const getInfoRes = await fetch(`${base}/api/v1/mcp`, { method: 'GET' });
+    assert.equal(getInfoRes.status, 200, 'plain GET health probe should succeed');
+    const getSseRes = await fetch(`${base}/api/v1/mcp`, { method: 'GET', headers: { Accept: 'text/event-stream' } });
+    assert.equal(getSseRes.status, 405, 'SSE-only GET probe returns 405 per Streamable HTTP spec');
     const unauthMcp = await apiCall('/mcp', { method: 'POST', body: { jsonrpc: '2.0', id: 1, method: 'ping' } });
     assert.equal(unauthMcp.status, 401);
+    assert.match(unauthMcp.headers.get('www-authenticate') || '', /Bearer/);
     const ownerMcp = await apiCall('/mcp', { method: 'POST', key: ownerKey, body: { jsonrpc: '2.0', id: 1, method: 'ping' } });
     assert.equal(ownerMcp.status, 403, 'owner key must not be accepted as an MCP agent');
 
@@ -1161,14 +1169,46 @@ test('Production fixes: managed bridge pending zeroing, partial SSE stream persi
       body: rpc
     });
 
-    // initialize & notifications/initialized & tools/list
-    const initRes = await mcpCall({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } });
+    // initialize returns Mcp-Session-Id & MCP-Protocol-Version + tolerates double "Bearer Bearer ..." or bare token!
+    const initRes = await mcpCall(
+      { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'feishu-doubao', version: '1.0' } } },
+      { Authorization: `Bearer Bearer ${doubaoKey}` }
+    );
     assert.equal(initRes.status, 200);
     assert.equal(initRes.data.result.serverInfo.name, 'lingqun-mcp');
-    const notifRes = await mcpCall({ jsonrpc: '2.0', method: 'notifications/initialized' });
+    assert.equal(initRes.data.result.protocolVersion, '2025-06-18');
+    const mcpSessionId = initRes.headers.get('mcp-session-id') || '';
+    assert.match(mcpSessionId, /^lqmcp_/, 'initialize must return Mcp-Session-Id header');
+    assert.equal(initRes.headers.get('mcp-protocol-version'), '2025-06-18');
+
+    const notifRes = await mcpCall({ jsonrpc: '2.0', method: 'notifications/initialized' }, { 'Mcp-Session-Id': mcpSessionId });
     assert.equal(notifRes.status, 202);
-    const listRes = await mcpCall({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+    const listRes = await mcpCall({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, { 'Mcp-Session-Id': mcpSessionId });
     assert.equal(listRes.data.result.tools.length, 9);
+    assert.ok(!JSON.stringify(listRes.data.result.tools).includes('additionalProperties'), 'tool schemas must omit additionalProperties for Volcano/Doubao compatibility');
+
+    // Optional discovery calls (prompts/list, resources/list) return empty arrays instead of -32601!
+    const promptsRes = await mcpCall({ jsonrpc: '2.0', id: 21, method: 'prompts/list' }, { 'Mcp-Session-Id': mcpSessionId });
+    assert.deepEqual(promptsRes.data.result, { prompts: [] });
+    const resourcesRes = await mcpCall({ jsonrpc: '2.0', id: 22, method: 'resources/list' }, { 'Mcp-Session-Id': mcpSessionId });
+    assert.deepEqual(resourcesRes.data.result, { resources: [] });
+
+    // SSE-only Accept negotiation returns text/event-stream event: message!
+    const ssePostRes = await fetch(`${base}/api/v1/mcp`, {
+      method: 'POST',
+      headers: { Authorization: doubaoKey, Accept: 'text/event-stream', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 23, method: 'ping' })
+    });
+    assert.equal(ssePostRes.status, 200);
+    assert.match(ssePostRes.headers.get('content-type') || '', /text\/event-stream/);
+    const sseBody = await ssePostRes.text();
+    assert.match(sseBody, /event: message\ndata: \{"jsonrpc":"2\.0","id":23,"result":\{\}\}/);
+
+    // Owner diagnostics endpoint records sanitized MCP handshake history (zero tokens)
+    const diagRes = await apiCall('/mcp/diagnostics', { key: ownerKey });
+    assert.equal(diagRes.status, 200);
+    assert.ok(diagRes.data.items.some(e => e.rpc_method === 'initialize' && e.status === 200));
+    assert.ok(!JSON.stringify(diagRes.data).includes(doubaoKey), 'diagnostics must never contain tokens');
 
     // X-API-Key header support + lingqun_probe -> pending_count = 1
     const probeRes = await apiCall('/mcp', {

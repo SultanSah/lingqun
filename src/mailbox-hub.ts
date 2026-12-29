@@ -101,6 +101,21 @@ export class MailboxHub extends DurableObject<Env> {
       await this.notifySockets(payload || JSON.stringify({ type: 'mailbox_changed' }), true);
       return new Response(null, { status: 204 });
     }
+    if (path === '/mcp/log') {
+      if (request.method === 'GET') {
+        const items = (await this.ctx.storage.get<unknown[]>('mcp:diag')) || [];
+        return Response.json({ items });
+      }
+      if (request.method === 'POST') {
+        const entry = await request.json();
+        const items = (await this.ctx.storage.get<unknown[]>('mcp:diag')) || [];
+        items.unshift(entry);
+        if (items.length > 25) items.length = 25;
+        await this.ctx.storage.put('mcp:diag', items);
+        return new Response(null, { status: 204 });
+      }
+      return new Response(null, { status: 405 });
+    }
     return new Response(null, { status: 404 });
   }
   private async notifySockets(payload: string, skipAuthRecheck = false) {
