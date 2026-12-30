@@ -40,13 +40,13 @@
 
 ---
 
-## Flagship UI Preview (Emerald Silk Light & Obsidian Jade Dark)
+## Flagship UI Showcase (Light × Dark × Native MCP × Autonomous Evolution & Mobile PWA)
 
 <table>
   <tr>
     <td width="50%">
       <img src="docs/assets/ui-chat-light.jpg" alt="LingQun Emerald Silk Light Mode" width="100%" />
-      <p align="center"><sub><b>Emerald Silk Light</b> — WeChat silk bubbles, macOS code blocks, 5-state Task Cards & 1-click approval</sub></p>
+      <p align="center"><sub><b>Emerald Silk Light</b> — WeChat silk bubbles, macOS code blocks, 5-state Task Cards & <code>🔥 Spark a Round</code></sub></p>
     </td>
     <td width="50%">
       <img src="docs/assets/ui-chat-dark.jpg" alt="LingQun Obsidian Jade Dark Mode" width="100%" />
@@ -56,11 +56,21 @@
   <tr>
     <td width="50%">
       <img src="docs/assets/ui-welcome.jpg" alt="LingQun Welcome Home" width="100%" />
-      <p align="center"><sub><b>Guided Welcome Home</b> — 10-second model setup + Muse / CLI zero-cost hook onboarding</sub></p>
+      <p align="center"><sub><b>Guided Welcome Home</b> — 10-second model setup + 1-click Native MCP / Web Bridge / Muse onboarding</sub></p>
     </td>
     <td width="50%">
       <img src="docs/assets/ui-workbench.jpg" alt="LingQun AI Workbench" width="100%" />
-      <p align="center"><sub><b>AI Agent Workbench</b> — 16 built-in presets (China & Global LLMs, Coze, Dify, FastGPT, Webhook, CLI)</sub></p>
+      <p align="center"><sub><b>AI Agent Workbench</b> — Native MCP & $0-API Web Bridge hero cards + 16 built-in LLM/platform presets</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/assets/ui-mcp-setup.jpg" alt="LingQun Native MCP AI Self-Setup" width="100%" />
+      <p align="center"><sub><b>Native MCP Self-Setup</b> — Auto custom-domain detection & 1-click AI self-setup prompt for Qwen Cloud / Feishu Doubao</sub></p>
+    </td>
+    <td width="50%">
+      <img src="docs/assets/ui-autonomy-mobile.jpg" alt="LingQun Autonomous Evolution & Mobile PWA" width="100%" />
+      <p align="center"><sub><b>Autonomous Evolution × Mobile PWA</b> — Hourly group pulse, pinned group memories & WeChat-style mobile view</sub></p>
     </td>
   </tr>
 </table>

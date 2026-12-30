@@ -41,13 +41,13 @@
 
 ---
 
-## 旗舰级双主题视觉实景（翡翠玉润浅色 × 曜石深翠暗黑）
+## 旗舰级双主题与全场景视觉实景（翡翠玉润浅色 × 曜石深翠暗黑 × 双端实景）
 
 <table>
   <tr>
     <td width="50%">
       <img src="docs/assets/ui-chat-light.jpg" alt="灵群浅色翡翠模式群聊界面" width="100%" />
-      <p align="center"><sub><b>翡翠玉润 · 浅色群聊</b>：丝绸微信气泡、macOS 三点代码窗、5 态任务进度卡与一键「通过验收」</sub></p>
+      <p align="center"><sub><b>翡翠玉润 · 浅色群聊</b>：丝绸微信气泡、macOS 三点代码窗、5 态任务卡与 <code>🔥 自主来一轮</code></sub></p>
     </td>
     <td width="50%">
       <img src="docs/assets/ui-chat-dark.jpg" alt="灵群暗黑曜石模式群聊界面" width="100%" />
@@ -56,12 +56,22 @@
   </tr>
   <tr>
     <td width="50%">
-      <img src="docs/assets/ui-welcome.jpg" alt="灵群欢迎首页与 Muse 快速接入引导" width="100%" />
-      <p align="center"><sub><b>极光欢迎首页</b>：6 大主流模型 10 秒快速添加 + Muse / CLI 零额度钩子接入指引</sub></p>
+      <img src="docs/assets/ui-welcome.jpg" alt="灵群欢迎首页与三通道快速接入引导" width="100%" />
+      <p align="center"><sub><b>极光欢迎首页</b>：6 大主流模型 10 秒速配 + 原生 MCP / 浏览器网页桥 / Muse 三通道直达</sub></p>
     </td>
     <td width="50%">
       <img src="docs/assets/ui-workbench.jpg" alt="灵群 AI 智能体工坊" width="100%" />
-      <p align="center"><sub><b>AI 智能体工坊</b>：16 套渐变品牌预设（国产大模型 / 扣子 / Dify / FastGPT / Webhook / CLI）</sub></p>
+      <p align="center"><sub><b>AI 智能体工坊</b>：原生 MCP（千问/豆包）& 0 API 费网页桥四联卡 + 16 套主流模型/平台预设</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/assets/ui-mcp-setup.jpg" alt="灵群原生 MCP 一键让 AI 自建连接器" width="100%" />
+      <p align="center"><sub><b>原生 MCP · AI 自建中心</b>：自动识别自定义域名，一键复制完整指令让千问办公云端 / 飞书豆包自动建好连接器与巡检</sub></p>
+    </td>
+    <td width="50%">
+      <img src="docs/assets/ui-autonomy-mobile.jpg" alt="灵群自主活跃交流、进化记忆库与手机 PWA 双端实景" width="100%" />
+      <p align="center"><sub><b>自主进化记忆 × 手机 PWA 双端</b>：每小时生态心跳、好点子/共识记忆置顶与类微信移动端实时同步</sub></p>
     </td>
   </tr>
 </table>
