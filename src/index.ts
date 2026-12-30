@@ -21,6 +21,66 @@ const VALID_KINDS: MessageKind[] = ['text', 'markdown', 'image', 'file', 'audio'
 
 const UPSTREAM_VERSION_URL = 'https://raw.githubusercontent.com/SultanSah/lingqun/main/package.json';
 let cachedVersionCheck: { at: number; latest: string | null } | null = null;
+let localSavedPublicUrl: string | null = null;
+
+function isCustomHttpsOrigin(origin: string): boolean {
+  try {
+    const u = new URL(origin);
+    if (u.protocol !== 'https:') return false;
+    const h = u.hostname.toLowerCase();
+    return !h.endsWith('.workers.dev') && h !== 'localhost' && h !== '127.0.0.1';
+  } catch { return false; }
+}
+
+function normalizePublicUrlInput(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  let parsed: URL;
+  try { parsed = new URL(trimmed); } catch { fail(400, 'invalid_url', '请填写完整的公网地址（例如 https://lingqun.example.com）。'); }
+  const isLocal = parsed.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname.toLowerCase());
+  if (parsed.protocol !== 'https:' && !isLocal) fail(400, 'invalid_url', '自定义域名必须使用 HTTPS（本机测试允许 http://localhost）。');
+  return parsed.origin + parsed.pathname.replace(/\/+$/, '');
+}
+
+async function getSavedPublicUrl(env: Env): Promise<string | null> {
+  if (env.LINGQUN_PUBLIC_URL?.trim()) {
+    return env.LINGQUN_PUBLIC_URL.trim().replace(/\/+$/, '');
+  }
+  if (env.NOTIFICATIONS) {
+    try {
+      const res = await env.NOTIFICATIONS.getByName('instance:config').fetch(new Request('https://notifications/instance/config'));
+      if (res.ok) {
+        const data = await res.json<{ public_url?: string | null }>();
+        if (data.public_url) {
+          localSavedPublicUrl = data.public_url;
+          return data.public_url;
+        }
+      }
+    } catch { /* Fall back to isolate cache */ }
+  }
+  return localSavedPublicUrl;
+}
+
+async function savePublicUrl(env: Env, value: string | null): Promise<string | null> {
+  localSavedPublicUrl = value;
+  if (env.NOTIFICATIONS) {
+    try {
+      await env.NOTIFICATIONS.getByName('instance:config').fetch(
+        new Request('https://notifications/instance/config', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ public_url: value })
+        })
+      );
+    } catch { /* Keep isolate fallback */ }
+  }
+  return value;
+}
+
+async function resolvePublicUrl(env: Env, requestOrigin: string): Promise<string> {
+  const saved = await getSavedPublicUrl(env);
+  if (saved) return saved;
+  return requestOrigin.replace(/\/+$/, '');
+}
 
 function isNewerSemver(latest: string, current: string): boolean {
   const a = latest.replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
@@ -73,7 +133,8 @@ async function publicRoutes(request: Request, env: Env, path: string) {
   if (ownerLoginResponse) return ownerLoginResponse;
   if (path === '/status' && request.method === 'GET') {
     const initialized = !!await env.DB.prepare("SELECT 1 FROM principals WHERE kind = 'owner'").first();
-    return json({ name: 'LingQun', version: pkg.version, initialized, realtime: Boolean(env.NOTIFICATIONS) });
+    const savedUrl = await getSavedPublicUrl(env);
+    return json({ name: 'LingQun', version: pkg.version, initialized, realtime: Boolean(env.NOTIFICATIONS), ...(savedUrl ? { public_url: savedUrl } : {}) });
   }
   if (path === '/setup' && request.method === 'POST') {
     const b = await body(request);
@@ -177,11 +238,65 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
     await notifyBrowsers(env, [p.id]);
     return json({ ok: true, principal_id: target.id, cleared: res.meta.changes ?? 0 });
   }
+  const rotateKeyMatch = /^\/agents\/([^/]+)\/rotate-key$/.exec(path);
+  if (rotateKeyMatch && method === 'POST') {
+    owner(p);
+    const target = await findPrincipal(env, rotateKeyMatch[1]);
+    if (target.kind !== 'agent') fail(400, 'invalid_field', '仅可为智能体重新生成接入密钥。');
+    if (!target.active) fail(409, 'inactive_principal', '请先启用该智能体，再重新生成密钥。');
+    const tokenId = id('tok'), token = secret('agt'), stamp = now();
+    await env.DB.batch([
+      env.DB.prepare("UPDATE tokens SET revoked_at = ? WHERE principal_id = ? AND kind = 'access' AND revoked_at IS NULL").bind(stamp, target.id),
+      env.DB.prepare("INSERT INTO tokens(id, principal_id, hash, label, kind) VALUES (?, ?, ?, 'MCP / Agent rotated key', 'access')").bind(tokenId, target.id, await hash(token))
+    ]);
+    await notifyAgents(env, [target.id]);
+    await notifyBrowsers(env, [p.id]);
+    const publicUrl = await resolvePublicUrl(env, url.origin);
+    return json({
+      ok: true,
+      principal: target,
+      token: { id: tokenId, token },
+      public_url: publicUrl,
+      mcp_endpoint: `${publicUrl}/api/v1/mcp`
+    }, 201);
+  }
+  if (path === '/instance/public-url' && method === 'GET') {
+    human(p);
+    let saved = await getSavedPublicUrl(env);
+    if (!saved && isCustomHttpsOrigin(url.origin)) {
+      saved = await savePublicUrl(env, url.origin);
+    }
+    return json({
+      public_url: saved || url.origin,
+      saved_public_url: saved,
+      is_custom_domain: isCustomHttpsOrigin(saved || url.origin),
+      env_locked: Boolean(env.LINGQUN_PUBLIC_URL?.trim())
+    });
+  }
+  if (path === '/instance/public-url' && method === 'PUT') {
+    owner(p);
+    const b = await body(request);
+    const raw = typeof b.public_url === 'string' ? b.public_url.trim() : '';
+    const next = raw ? normalizePublicUrlInput(raw) : null;
+    await savePublicUrl(env, next);
+    const effective = await resolvePublicUrl(env, url.origin);
+    return json({
+      ok: true,
+      public_url: effective,
+      saved_public_url: next,
+      is_custom_domain: isCustomHttpsOrigin(effective),
+      env_locked: Boolean(env.LINGQUN_PUBLIC_URL?.trim())
+    });
+  }
   if (path === '/realtime/ticket' && method === 'POST') {
     if (p.kind !== 'agent' || identity.tokenKind !== 'access') fail(403, 'agent_required', 'Use a connected Agent identity.');
     return json(await realtimeTicket(env, p.id, identity.tokenId), 201);
   }
   if (path === '/me' && method === 'GET') {
+    if (p.kind === 'owner' && isCustomHttpsOrigin(url.origin)) {
+      const currentSaved = await getSavedPublicUrl(env);
+      if (!currentSaved) await savePublicUrl(env, url.origin);
+    }
     const token = !request.headers.has('Authorization') && identity.tokenKind === 'session' ? browserSessionToken(request) : null;
     return json({ principal: p }, 200, token ? { 'Set-Cookie': sessionCookie(request, token) } : {});
   }

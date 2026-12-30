@@ -41,6 +41,8 @@ const bridges = ref<BridgeConfig[]>([]);
 const vaultIndependent = ref(false);
 const pairings = ref<PairingItem[]>([]);
 const presenceMap = ref<Record<string, boolean | null>>({});
+const lastCheckedMap = ref<Record<string, string | null>>({});
+const publicUrl = ref<string>(localStorage.getItem('lingqun_public_url') || location.origin);
 
 // Active Chat State
 const selectedThreadId = ref<string | null>(null);
@@ -230,24 +232,32 @@ async function refreshAll(fromPush = false) {
   if (!me.value) return;
   try {
     const prevLatest = new Map(threads.value.map(t => [t.id, t.last_message_seq || 0]));
-    const [dirRes, threadsRes, presRes, bridgeRes] = await Promise.all([
+    const [dirRes, threadsRes, presRes, bridgeRes, urlRes] = await Promise.all([
       api<{ items: Principal[] }>('/principals'),
       allPages<Thread>('/threads'),
       api<{ items: AgentPresenceItem[] }>('/agents/presence').catch(() => ({ items: [] })),
-      api<{ items: BridgeConfig[]; vault?: { independent_master_key?: boolean } }>('/bridges').catch(() => ({ items: [], vault: undefined }))
+      api<{ items: BridgeConfig[]; vault?: { independent_master_key?: boolean } }>('/bridges').catch(() => ({ items: [], vault: undefined })),
+      api<{ public_url?: string }>('/instance/public-url').catch(() => ({ public_url: undefined }))
     ]);
+    if (urlRes?.public_url) {
+      publicUrl.value = urlRes.public_url;
+      localStorage.setItem('lingqun_public_url', urlRes.public_url);
+    }
     principals.value = dirRes.items;
     threads.value = threadsRes.items;
     bridges.value = bridgeRes.items;
     if (bridgeRes.vault !== undefined) vaultIndependent.value = Boolean(bridgeRes.vault.independent_master_key);
     const activeBridgeIds = new Set(bridges.value.filter(b => b.enabled).map(b => b.principal_id));
     const pMap: Record<string, boolean | null> = {};
+    const cMap: Record<string, string | null> = {};
     for (const item of presRes.items) {
+      cMap[item.id] = item.last_checked_at || null;
       if (activeBridgeIds.has(item.id) || item.notification.state === 'connected') pMap[item.id] = true;
       else if (item.notification.state === 'disconnected' || item.notification.state === 'disabled') pMap[item.id] = false;
       else pMap[item.id] = null;
     }
     presenceMap.value = pMap;
+    lastCheckedMap.value = cMap;
 
     if (fromPush && soundEnabled.value) {
       const hasNew = threads.value.some(t =>
@@ -1101,6 +1111,8 @@ onUnmounted(() => {
         :bridges="bridges"
         :me="me"
         :online-map="presenceMap"
+        :last-checked-map="lastCheckedMap"
+        :public-url="publicUrl"
         @start-direct="startDirectChat"
         @add-ai="openAddAi('llm')"
         @connect-cli="openAddAi('cli')"
@@ -1130,9 +1142,11 @@ onUnmounted(() => {
         :principals="principals"
         :bridges="bridges"
         :vault-independent="vaultIndependent"
+        :public-url="publicUrl"
         :dark-mode="darkMode"
         :sound-enabled="soundEnabled"
         :realtime-connected="realtimeConnected"
+        @public-url-updated="u => { publicUrl = u; localStorage.setItem('lingqun_public_url', u); }"
         @toggle-theme="applyTheme(!darkMode)"
         @toggle-sound="toggleSound"
         @logout="logout"
@@ -1172,8 +1186,10 @@ onUnmounted(() => {
       :initial-preset-id="addAiPresetId"
       :presets="presets"
       :me="me"
+      :public-url="publicUrl"
       :editing-principal="editingPrincipal"
       :editing-bridge="editingBridge"
+      @public-url-updated="u => { publicUrl = u; localStorage.setItem('lingqun_public_url', u); }"
       @close="addAiOpen = false"
       @saved="onAiSaved"
       @toast="showToast"

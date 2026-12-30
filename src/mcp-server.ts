@@ -32,6 +32,45 @@ interface McpDiagEntry {
 }
 
 const localDiagRing: McpDiagEntry[] = [];
+const localClosedSessions: string[] = [];
+
+async function markMcpSessionClosed(env: Env, sessionId: string) {
+  if (!sessionId) return;
+  const idx = localClosedSessions.indexOf(sessionId);
+  if (idx >= 0) localClosedSessions.splice(idx, 1);
+  localClosedSessions.unshift(sessionId);
+  if (localClosedSessions.length > 100) localClosedSessions.length = 100;
+  if (!env.NOTIFICATIONS) return;
+  try {
+    await env.NOTIFICATIONS.getByName('mcp:diagnostics').fetch(
+      new Request('https://notifications/mcp/session-close', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session_id: sessionId })
+      })
+    );
+  } catch { /* Non-fatal DO sync */ }
+}
+
+async function isMcpSessionClosed(env: Env, sessionId: string): Promise<boolean> {
+  if (!sessionId) return false;
+  if (localClosedSessions.includes(sessionId)) return true;
+  if (!env.NOTIFICATIONS) return false;
+  try {
+    const res = await env.NOTIFICATIONS.getByName('mcp:diagnostics').fetch(
+      new Request(`https://notifications/mcp/session-check?id=${encodeURIComponent(sessionId)}`, { method: 'GET' })
+    );
+    if (res.ok) {
+      const data = await res.json<{ closed?: boolean }>();
+      if (data.closed) {
+        localClosedSessions.unshift(sessionId);
+        if (localClosedSessions.length > 100) localClosedSessions.length = 100;
+        return true;
+      }
+    }
+  } catch { /* Degrade gracefully */ }
+  return false;
+}
 
 async function recordMcpDiag(env: Env, entry: McpDiagEntry) {
   localDiagRing.unshift(entry);
@@ -739,6 +778,7 @@ export async function mcpRoute(request: Request, env: Env, url: URL, ctx?: Execu
     return new Response(null, { status: 200, headers: MCP_CORS_HEADERS });
   }
   if (request.method === 'DELETE') {
+    if (incomingSession) await markMcpSessionClosed(env, incomingSession);
     await recordMcpDiag(env, {
       at: new Date().toISOString(), http_method: 'DELETE', status: 204, auth_source: extractMcpToken(request, url).source,
       rpc_method: '', protocol_version: incomingProto, accept, response_type: 'empty', session_id: incomingSession.slice(0, 24),
@@ -819,11 +859,26 @@ export async function mcpRoute(request: Request, env: Env, url: URL, ctx?: Execu
     return mcpResponse({ jsonrpc: '2.0', id: null, error: { code: -32700, message } }, status);
   }
 
-  // Match the official @modelcontextprotocol/sdk WebStandardStreamableHTTPServerTransport default:
-  // when a Streamable HTTP client advertises Accept: text/event-stream, respond with SSE (event: message\ndata: ...\n\n)
-  // unless ?format=json is explicitly requested; plain JSON/curl callers receive application/json.
+  // Respond with SSE by default when client advertises text/event-stream (matching official MCP SDK).
   const wantsSse = url.searchParams.get('format') === 'sse'
     || (url.searchParams.get('format') !== 'json' && accept.includes('text/event-stream'));
+
+  const isInitCall = Array.isArray(raw)
+    ? raw.some(item => item && typeof item === 'object' && (item as JsonRpcRequest).method === 'initialize')
+    : Boolean(raw && typeof raw === 'object' && (raw as JsonRpcRequest).method === 'initialize');
+
+  if (incomingSession && !isInitCall && await isMcpSessionClosed(env, incomingSession)) {
+    await recordMcpDiag(env, {
+      at: new Date().toISOString(), http_method: 'POST', status: 404, auth_source: authSource,
+      rpc_method: Array.isArray(raw) ? 'batch' : String((raw as JsonRpcRequest)?.method || ''),
+      protocol_version: incomingProto, accept, response_type: 'json', session_id: incomingSession.slice(0, 24),
+      user_agent: userAgent, error_code: 'session_terminated'
+    });
+    return mcpResponse(
+      { jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Session terminated via DELETE; send initialize to open a new session.' } },
+      404
+    );
+  }
 
   let sessionId = incomingSession;
   let protocolVersion = incomingProto || MCP_PROTOCOL_DEFAULT;

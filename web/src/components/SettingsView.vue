@@ -13,6 +13,7 @@ const props = defineProps<{
   principals: Principal[];
   bridges: BridgeConfig[];
   vaultIndependent?: boolean;
+  publicUrl?: string;
   darkMode: boolean;
   soundEnabled: boolean;
   realtimeConnected: boolean;
@@ -23,6 +24,7 @@ const emit = defineEmits<{
   (e: 'toggle-sound'): void;
   (e: 'logout'): void;
   (e: 'refresh'): void;
+  (e: 'public-url-updated', url: string): void;
   (e: 'toast', text: string): void;
 }>();
 
@@ -59,6 +61,31 @@ const checkingVersion = ref(false);
 interface McpDiagItem { at: string; http_method: string; status: number; auth_source: string; rpc_method: string; protocol_version: string; response_type: string; error_code: string; user_agent: string }
 const mcpLogs = ref<McpDiagItem[] | null>(null);
 const loadingMcpLogs = ref(false);
+const publicUrlInput = ref(props.publicUrl || location.origin);
+const savingPublicUrl = ref(false);
+
+watch(() => props.publicUrl, (v) => {
+  if (v) publicUrlInput.value = v;
+});
+
+async function saveInstancePublicUrl() {
+  const clean = publicUrlInput.value.trim().replace(/\/+$/, '');
+  if (!clean) return;
+  savingPublicUrl.value = true;
+  try {
+    const res = await api<{ public_url: string }>('/instance/public-url', {
+      method: 'PUT',
+      data: { public_url: clean }
+    });
+    publicUrlInput.value = res.public_url;
+    emit('public-url-updated', res.public_url);
+    emit('toast', `主访问与 MCP 域名已更新为 ${res.public_url}`);
+  } catch (err) {
+    emit('toast', err instanceof Error ? err.message : '域名保存失败');
+  } finally {
+    savingPublicUrl.value = false;
+  }
+}
 
 async function loadMcpDiagnostics() {
   loadingMcpLogs.value = true;
@@ -250,8 +277,14 @@ function bridgeFor(id: string) {
   return props.bridges.find(b => b.principal_id === id);
 }
 
+function principalFor(id: string) {
+  return props.principals.find(p => p.id === id);
+}
+
 function stateBadge(row: ReceivingRow) {
   const b = bridgeFor(row.id);
+  const p = principalFor(row.id);
+  const isMcp = Boolean(p && /MCP|巡检|豆包办公|千问办公/i.test(`${p.name} ${p.description || ''}`));
   if (!row.active) return { text: '已停用', cls: 'bg-gray-200 dark:bg-gray-700 text-gray-500' };
   if (b?.enabled) {
     if (b.last_error) return { text: '最近报错', cls: 'bg-red-500/15 text-red-600 dark:text-red-400' };
@@ -260,6 +293,14 @@ function stateBadge(row: ReceivingRow) {
   }
   if (row.notification.state === 'connected') return { text: '实时在线', cls: 'bg-[#07C160]/15 text-[#068A44] dark:text-[#6EE7A0]' };
   if (row.notification.state === 'connecting') return { text: '连接中', cls: 'bg-amber-500/15 text-amber-600' };
+  if (row.last_checked_at) {
+    const ageMs = Date.now() - Date.parse(row.last_checked_at);
+    if (Number.isFinite(ageMs) && ageMs <= 7200_000) {
+      return { text: isMcp ? 'MCP 巡检中' : '定时巡检中', cls: 'bg-blue-500/15 text-blue-600 dark:text-blue-400' };
+    }
+    return { text: isMcp ? '巡检型 MCP' : '巡检待触发', cls: 'bg-sky-500/15 text-sky-700 dark:text-sky-300' };
+  }
+  if (isMcp) return { text: '巡检型 · 待首巡', cls: 'bg-blue-500/12 text-blue-600 dark:text-blue-400' };
   return { text: '休眠 / 离线', cls: 'bg-gray-200 dark:bg-gray-700 text-[var(--wx-muted)]' };
 }
 
@@ -351,15 +392,39 @@ onMounted(() => {
         </button>
       </section>
 
-      <!-- 3. Owner Agent Diagnostics (Receiving + Managed Bridge Health) -->
+      <!-- 3. Owner Agent Diagnostics (Receiving + Managed Bridge Health + Prominent MCP Handshake Logs) -->
       <section v-if="me.kind === 'owner'" class="p-5 rounded-2xl wx-card space-y-3">
-        <div class="flex items-center justify-between">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-sm font-semibold text-[var(--wx-ink)] flex items-center gap-1.5">
             <Activity class="w-4 h-4 text-[#07C160]" /> 智能体健康与收信诊断
           </h2>
-          <button type="button" @click="loadManagementData" class="text-[var(--wx-muted)] hover:text-[#07C160] flex items-center gap-1 cursor-pointer">
-            <RefreshCw class="w-3.5 h-3.5" :class="loadingDiag ? 'animate-spin' : ''" /> 刷新
-          </button>
+          <div class="flex items-center gap-2.5">
+            <button type="button" :disabled="loadingMcpLogs" @click="loadMcpDiagnostics" class="px-2.5 py-1 rounded-lg border border-blue-500/30 bg-blue-500/8 hover:bg-blue-500/15 text-blue-600 dark:text-blue-400 font-medium text-[11px] cursor-pointer">
+              {{ loadingMcpLogs ? '读取中…' : '查看 MCP 握手日志' }}
+            </button>
+            <button type="button" @click="loadManagementData" class="text-[var(--wx-muted)] hover:text-[#07C160] flex items-center gap-1 cursor-pointer">
+              <RefreshCw class="w-3.5 h-3.5" :class="loadingDiag ? 'animate-spin' : ''" /> 刷新
+            </button>
+          </div>
+        </div>
+
+        <div v-if="mcpLogs !== null" class="p-3 rounded-xl bg-[var(--wx-chat-bg)] border border-blue-500/25 space-y-1.5 text-[11px]">
+          <div class="flex items-center justify-between">
+            <span class="font-medium text-[var(--wx-ink)]">最近 MCP 端点握手日志（<code>/api/v1/mcp</code>，脱敏不记密钥）</span>
+            <button type="button" @click="mcpLogs = null" class="text-[var(--wx-muted)] hover:text-[var(--wx-ink)] cursor-pointer">收起</button>
+          </div>
+          <p v-if="!mcpLogs.length" class="text-[var(--wx-muted)]">暂无记录。若刚在千问/豆包测试连接仍为空，说明请求未到达本 Worker（内地云平台需给 Worker 绑定自定义域名，勿用 <code>*.workers.dev</code>）。</p>
+          <div v-else class="space-y-1 max-h-40 overflow-y-auto font-mono">
+            <div v-for="(item, idx) in mcpLogs.slice(0, 12)" :key="idx" class="flex flex-wrap gap-x-2 text-[10.5px]">
+              <span class="text-[var(--wx-muted)]">{{ formatWxTime(item.at, true) }}</span>
+              <span :class="item.status < 300 ? 'text-[#07C160]' : 'text-red-500'">{{ item.http_method }} {{ item.status }}</span>
+              <span>{{ item.rpc_method || '-' }}</span>
+              <span class="text-[var(--wx-muted)]">{{ item.response_type || '-' }}</span>
+              <span class="text-[var(--wx-muted)]">auth:{{ item.auth_source }}</span>
+              <span v-if="item.error_code" class="text-red-500">err:{{ item.error_code }}</span>
+              <span v-if="item.user_agent" class="text-[var(--wx-muted)] truncate max-w-[200px]">{{ item.user_agent }}</span>
+            </div>
+          </div>
         </div>
 
         <p v-if="!receiving.length" class="text-[var(--wx-muted)] py-3 text-center">暂无已连接的智能体</p>
@@ -370,13 +435,14 @@ onMounted(() => {
             class="p-3 rounded-xl bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] flex flex-wrap items-center justify-between gap-3"
           >
             <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2">
+              <div class="flex items-center gap-2 flex-wrap">
                 <span class="font-semibold text-[var(--wx-ink)] truncate">{{ row.name }}</span>
                 <span class="px-2 py-0.5 rounded-full text-[10.5px] font-medium" :class="stateBadge(row).cls">{{ stateBadge(row).text }}</span>
                 <span v-if="row.pending_count > 0" class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 text-[10.5px]">待处理 {{ row.pending_count }}</span>
               </div>
               <div class="text-[11px] text-[var(--wx-muted)] mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
                 <span v-if="bridgeFor(row.id)">模型：{{ bridgeFor(row.id)!.model || bridgeFor(row.id)!.provider_preset }} · 今日 {{ bridgeFor(row.id)!.today_calls }}/{{ bridgeFor(row.id)!.daily_call_limit }} 次</span>
+                <span v-if="row.last_checked_at">上次巡检：{{ formatWxTime(row.last_checked_at, true) }}</span>
                 <span v-if="row.last_ack_at">最近处理：{{ formatWxTime(row.last_ack_at, true) }}</span>
                 <span v-if="bridgeFor(row.id)?.last_error" class="text-red-500">错误：{{ bridgeFor(row.id)!.last_error }}</span>
               </div>
@@ -519,23 +585,27 @@ onMounted(() => {
           <a href="/muse-install.html" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl border border-[var(--wx-border)] bg-[var(--wx-surface-subtle)] hover:bg-[var(--wx-list-hover)] text-[var(--wx-ink)] font-medium transition">
             查看 Muse 安装/升级引导 ↗
           </a>
-          <button type="button" :disabled="loadingMcpLogs" @click="loadMcpDiagnostics" class="px-3.5 py-2 rounded-xl border border-[var(--wx-border)] bg-[var(--wx-surface-subtle)] hover:bg-[var(--wx-list-hover)] text-[var(--wx-ink)] font-medium transition cursor-pointer">
-            {{ loadingMcpLogs ? '读取中…' : '查看 MCP 握手日志' }}
-          </button>
+          <a href="/mcp-guide.html" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl border border-[var(--wx-border)] bg-[var(--wx-surface-subtle)] hover:bg-[var(--wx-list-hover)] text-[var(--wx-ink)] font-medium transition">
+            原生 MCP 接入指南 ↗
+          </a>
         </div>
-        <div v-if="mcpLogs !== null" class="mt-2 p-3 rounded-xl bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] space-y-1.5 text-[11px]">
-          <div class="font-medium text-[var(--wx-ink)]">最近 MCP 端点请求诊断（<code>/api/v1/mcp</code>，脱敏不记密钥）：</div>
-          <p v-if="!mcpLogs.length" class="text-[var(--wx-muted)]">暂无记录。若刚在飞书/豆包测试过连接但此处为空，说明请求未到达本 Worker（常见原因：内地云平台直连 <code>*.workers.dev</code> 域名受阻，需给 Worker 绑定自有域名）。</p>
-          <div v-else class="space-y-1 max-h-40 overflow-y-auto font-mono">
-            <div v-for="(item, idx) in mcpLogs.slice(0, 10)" :key="idx" class="flex flex-wrap gap-x-2 text-[10.5px]">
-              <span class="text-[var(--wx-muted)]">{{ formatWxTime(item.at, true) }}</span>
-              <span :class="item.status < 300 ? 'text-[#07C160]' : 'text-red-500'">{{ item.http_method }} {{ item.status }}</span>
-              <span>{{ item.rpc_method || '-' }}</span>
-              <span class="text-[var(--wx-muted)]">{{ item.response_type || '-' }}</span>
-              <span class="text-[var(--wx-muted)]">auth:{{ item.auth_source }}</span>
-              <span v-if="item.error_code" class="text-red-500">err:{{ item.error_code }}</span>
-              <span v-if="item.user_agent" class="text-[var(--wx-muted)] truncate max-w-[200px]">{{ item.user_agent }}</span>
-            </div>
+        <div class="pt-2 border-t border-[var(--wx-border)] space-y-1.5">
+          <div class="text-[11px] font-medium text-[var(--wx-ink)]">主访问 / MCP 自定义域名（所有接入弹窗与指令优先使用该域名）：</div>
+          <div class="flex items-center gap-2">
+            <input
+              v-model="publicUrlInput"
+              type="url"
+              placeholder="https://lingqun.yourdomain.com"
+              class="flex-1 min-w-0 px-3 py-1.5 rounded-lg bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] font-mono text-[11px] text-[var(--wx-ink)] focus:outline-none focus:border-[#07C160]"
+            />
+            <button
+              type="button"
+              :disabled="savingPublicUrl"
+              @click="saveInstancePublicUrl"
+              class="px-3 py-1.5 rounded-lg border border-[var(--wx-border)] bg-[var(--wx-surface)] hover:bg-[var(--wx-list-hover)] font-medium cursor-pointer shrink-0"
+            >
+              {{ savingPublicUrl ? '保存中…' : '保存域名' }}
+            </button>
           </div>
         </div>
       </section>

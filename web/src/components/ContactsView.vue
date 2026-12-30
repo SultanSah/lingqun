@@ -3,14 +3,17 @@ import { computed, ref } from 'vue';
 import type { BridgeConfig, Principal } from '../types';
 import { api } from '../api';
 import { resolveAvatar } from '../avatars';
+import { buildMcpSelfSetupBundle, copyToClipboard, formatWxTime, type McpPlatformPreset } from '../utils';
 import AvatarBadge from './AvatarBadge.vue';
-import { ArrowLeft, Bot, MessageSquare, Plus, Power, Settings2, Terminal, Trash2, User } from 'lucide-vue-next';
+import { ArrowLeft, Bot, Copy, KeyRound, MessageSquare, Plus, Power, Settings2, Sparkles, Terminal, Trash2, User } from 'lucide-vue-next';
 
 const props = defineProps<{
   principals: Principal[];
   bridges: BridgeConfig[];
   me: Principal;
   onlineMap: Record<string, boolean | null>;
+  lastCheckedMap?: Record<string, string | null>;
+  publicUrl?: string;
 }>();
 
 const emit = defineEmits<{
@@ -27,9 +30,26 @@ const mobileDetailOpen = ref(false);
 const showDisabled = ref(false);
 const confirmingDisableId = ref<string | null>(null);
 const confirmingDeleteId = ref<string | null>(null);
+const confirmingRotateId = ref<string | null>(null);
+const rotatedKeyPacket = ref<{ principalId: string; endpoint: string; token: string; authHeader: string; aiPrompt: string } | null>(null);
 const removeFromGroupsOnDisable = ref(true);
 const busyDisable = ref(false);
 const busyDelete = ref(false);
+const busyRotate = ref(false);
+
+const effectiveOrigin = computed(() => (props.publicUrl || location.origin).replace(/\/+$/, ''));
+const mcpEndpointUrl = computed(() => `${effectiveOrigin.value}/api/v1/mcp`);
+
+function isMcpPatrolAgent(p: Principal): boolean {
+  return p.kind === 'agent' && !p.bridge_adapter && /MCP|巡检|豆包办公|千问办公/i.test(`${p.name} ${p.description || ''}`);
+}
+
+function guessMcpPlatform(p: Principal): McpPlatformPreset {
+  const hay = `${p.name} ${p.description || ''}`;
+  if (/千问|qwen/i.test(hay)) return 'qwen_office';
+  if (/豆包|飞书|doubao/i.test(hay)) return 'doubao_office';
+  return 'generic_mcp';
+}
 
 const visible = computed(() =>
   props.principals.filter(p => p.id !== props.me.id && (showDisabled.value || p.active))
@@ -46,7 +66,43 @@ function pickContact(id: string) {
   selectedId.value = id;
   confirmingDisableId.value = null;
   confirmingDeleteId.value = null;
+  confirmingRotateId.value = null;
+  if (rotatedKeyPacket.value && rotatedKeyPacket.value.principalId !== id) rotatedKeyPacket.value = null;
   mobileDetailOpen.value = true;
+}
+
+async function copyText(label: string, text: string) {
+  if (await copyToClipboard(text)) emit('toast', `已复制${label}`);
+}
+
+async function commitRotateKey(p: Principal) {
+  busyRotate.value = true;
+  try {
+    const res = await api<{ token: { token: string }; mcp_endpoint: string }>(`/agents/${p.id}/rotate-key`, {
+      method: 'POST',
+      data: {}
+    });
+    const bundle = buildMcpSelfSetupBundle({
+      platform: guessMcpPlatform(p),
+      name: p.name,
+      endpoint: res.mcp_endpoint || mcpEndpointUrl.value,
+      token: res.token.token
+    });
+    rotatedKeyPacket.value = {
+      principalId: p.id,
+      endpoint: bundle.endpoint,
+      token: bundle.token,
+      authHeader: bundle.authHeader,
+      aiPrompt: bundle.aiPrompt
+    };
+    confirmingRotateId.value = null;
+    emit('refresh');
+    emit('toast', `已为 ${p.name} 重新生成接入密钥，旧密钥已立即失效`);
+  } catch (err) {
+    emit('toast', err instanceof Error ? err.message : '重新生成密钥失败');
+  } finally {
+    busyRotate.value = false;
+  }
 }
 
 async function commitPermanentDelete(p: Principal) {
@@ -161,10 +217,12 @@ async function togglePermission(p: Principal, field: 'can_invite_agents' | 'can_
             :class="selected?.id === p.id ? 'bg-[var(--wx-list-selected)] shadow-[var(--wx-shadow-xs)] ring-1 ring-[var(--wx-list-selected-ring)]' : 'hover:bg-[var(--wx-list-hover)]'"
           >
             <AvatarBadge :person="p" size="sm" :show-presence="true" :online="onlineMap[p.id] ?? null" />
-            <div class="min-w-0 flex-1">
-              <div class="text-[13px] font-medium text-[var(--wx-ink)] truncate">{{ p.name }}</div>
-              <div class="text-[11px] text-[var(--wx-muted)]">{{ p.active ? '外部接入 Agent' : '已停用' }}</div>
-            </div>
+              <div class="min-w-0 flex-1">
+                <div class="text-[13px] font-medium text-[var(--wx-ink)] truncate">{{ p.name }}</div>
+                <div class="text-[11px] text-[var(--wx-muted)] truncate">
+                  {{ !p.active ? '已停用' : onlineMap[p.id] ? '实时在线' : isMcpPatrolAgent(p) || lastCheckedMap?.[p.id] ? (lastCheckedMap?.[p.id] ? `巡检型 · ${formatWxTime(lastCheckedMap[p.id])}` : '巡检型 MCP') : '外部接入 Agent' }}
+                </div>
+              </div>
           </button>
         </div>
 
@@ -234,9 +292,9 @@ async function togglePermission(p: Principal, field: 'can_invite_agents' | 'can_
                   <h2 class="text-lg font-bold tracking-tight text-[var(--wx-ink)] truncate">{{ selected.name }}</h2>
                   <span
                     class="text-[10.5px] px-2 py-0.5 rounded-full font-semibold"
-                    :class="selected.active ? 'bg-[#07C160]/14 text-[#068A44] dark:text-[#6EE7A0]' : 'bg-gray-500/15 text-gray-500'"
+                    :class="!selected.active ? 'bg-gray-500/15 text-gray-500' : (isMcpPatrolAgent(selected) && !onlineMap[selected.id]) ? 'bg-blue-500/14 text-blue-600 dark:text-blue-400' : 'bg-[#07C160]/14 text-[#068A44] dark:text-[#6EE7A0]'"
                   >
-                    {{ selected.active ? (selectedBridge ? '直连 AI' : selected.kind === 'agent' ? '外部 Agent' : '成员') : '已停用' }}
+                    {{ !selected.active ? '已停用' : selectedBridge ? '直连 AI' : selected.kind === 'agent' ? (onlineMap[selected.id] ? '实时在线 Agent' : isMcpPatrolAgent(selected) ? '巡检型 MCP' : '外部 Agent') : '成员' }}
                   </span>
                 </div>
                 <p class="text-[11px] text-[var(--wx-muted)] mt-0.5 font-mono truncate">{{ selected.id }}</p>
@@ -258,7 +316,72 @@ async function togglePermission(p: Principal, field: 'can_invite_agents' | 'can_
               <div v-if="selectedBridge.last_error" class="p-2.5 rounded-xl bg-red-500/10 text-red-600 dark:text-red-400 text-[11px] break-all">最近错误：{{ selectedBridge.last_error }}</div>
             </div>
 
-            <div v-if="me.kind === 'owner' && selected.kind === 'agent' && !selectedBridge" class="space-y-2 text-xs">
+            <div v-if="me.kind === 'owner' && selected.kind === 'agent' && !selectedBridge" class="space-y-2.5 text-xs">
+              <!-- MCP / External Agent Endpoint & Key Rotation Card -->
+              <div v-if="selected.active" class="p-3.5 rounded-2xl bg-[var(--wx-surface-subtle)] border border-[var(--wx-border)] space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-semibold text-[var(--wx-ink)] flex items-center gap-1.5">
+                    <KeyRound class="w-3.5 h-3.5 text-blue-500" /> MCP / 外部接入信息
+                  </span>
+                  <span v-if="lastCheckedMap?.[selected.id]" class="text-[11px] text-blue-600 dark:text-blue-400">
+                    上次巡检：{{ formatWxTime(lastCheckedMap[selected.id], true) }}
+                  </span>
+                </div>
+                <div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-[var(--wx-surface)] border border-[var(--wx-border)]">
+                  <span class="font-mono text-[11px] text-[var(--wx-ink)] truncate">{{ mcpEndpointUrl }}</span>
+                  <button type="button" @click="copyText(' MCP 端点地址', mcpEndpointUrl)" class="text-[#07C160] hover:underline inline-flex items-center gap-0.5 shrink-0 cursor-pointer">
+                    <Copy class="w-3 h-3" /> 复制 URL
+                  </button>
+                </div>
+
+                <!-- Inline 2-step Key Rotation Confirmation -->
+                <div v-if="confirmingRotateId === selected.id" class="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/35 space-y-2 text-[11.5px]">
+                  <div class="font-medium text-amber-800 dark:text-amber-300">
+                    确定为「{{ selected.name }}」重新生成密钥？旧密钥会立即失效（需把新密钥更新到连接器），无需删号重建。
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <button
+                      type="button"
+                      :disabled="busyRotate"
+                      @click="commitRotateKey(selected)"
+                      class="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      {{ busyRotate ? '生成中…' : '确认重新生成密钥' }}
+                    </button>
+                    <button type="button" @click="confirmingRotateId = null" class="px-2.5 py-1 text-[var(--wx-muted)] hover:text-[var(--wx-ink)] cursor-pointer">取消</button>
+                  </div>
+                </div>
+                <div v-else class="flex items-center justify-between gap-2">
+                  <span class="text-[11px] text-[var(--wx-muted)]">旧密钥以哈希存储不可逆；忘保存可随时重置：</span>
+                  <button
+                    type="button"
+                    @click="confirmingRotateId = selected.id"
+                    class="px-2.5 py-1 rounded-lg border border-amber-500/35 bg-amber-500/8 hover:bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[11px] font-medium shrink-0 cursor-pointer"
+                  >
+                    重新生成密钥
+                  </button>
+                </div>
+
+                <!-- Newly Rotated Key + 1-Click AI Self-Setup Prompt -->
+                <div v-if="rotatedKeyPacket && rotatedKeyPacket.principalId === selected.id" class="p-2.5 rounded-xl bg-[#07C160]/10 border border-[#07C160]/35 space-y-2 text-[11px]">
+                  <div class="font-semibold text-[#068A44] dark:text-[#6EE7A0] flex items-center justify-between gap-2">
+                    <span>新密钥已生效（仅本次显示，旧密钥已废止）</span>
+                    <button
+                      type="button"
+                      @click="copyText('发给 AI 的完整指令', rotatedKeyPacket.aiPrompt)"
+                      class="px-2 py-0.5 rounded-md bg-[#07C160] text-white font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                    >
+                      <Sparkles class="w-3 h-3" /> 复制给 AI 自建/更新
+                    </button>
+                  </div>
+                  <div class="p-2 rounded bg-[#1E2028] text-[#E6EAF2] font-mono text-[10.5px] break-all select-all">{{ rotatedKeyPacket.authHeader }}</div>
+                  <div class="flex items-center gap-3">
+                    <button type="button" @click="copyText('新 Token', rotatedKeyPacket.token)" class="text-[#068A44] dark:text-[#6EE7A0] hover:underline cursor-pointer">复制纯 Token</button>
+                    <button type="button" @click="copyText('完整 Header', rotatedKeyPacket.authHeader)" class="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer">复制完整 Header</button>
+                  </div>
+                </div>
+              </div>
+
               <label class="flex items-center justify-between p-3 rounded-xl bg-[var(--wx-surface-subtle)] border border-[var(--wx-border)] cursor-pointer">
                 <span>允许该 Agent 邀请同伴接入</span>
                 <input type="checkbox" :checked="selected.can_invite_agents === 1" @change="togglePermission(selected, 'can_invite_agents')" class="accent-[#07C160]" />

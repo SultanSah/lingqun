@@ -1268,6 +1268,45 @@ test('Production fixes: managed bridge pending zeroing, partial SSE stream persi
       params: { name: 'lingqun_memories', arguments: { thread_id: gid, action: 'list' } }
     });
     assert.ok(JSON.parse(memList.data.result.content[0].text).items.some(m => m.content.includes('/api/v1/mcp')));
+
+    // 5. Real DELETE /api/v1/mcp session invalidation (closed session returns 404 until re-initialized!)
+    const closeSess = await fetch(`${base}/api/v1/mcp`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${doubaoKey}`, 'Mcp-Session-Id': mcpSessionId }
+    });
+    assert.equal(closeSess.status, 204);
+    const reuseClosed = await mcpCall(
+      { jsonrpc: '2.0', id: 10, method: 'ping' },
+      { 'Mcp-Session-Id': mcpSessionId }
+    );
+    assert.equal(reuseClosed.status, 404, 'terminated MCP session must return 404 after DELETE');
+
+    // 6. Custom public URL persistence (PUT/GET /api/v1/instance/public-url + /status) & Agent key rotation!
+    const setPub = await apiCall('/instance/public-url', {
+      method: 'PUT', key: ownerKey,
+      body: { public_url: 'https://lingqun.example.com/' }
+    });
+    assert.equal(setPub.status, 200);
+    assert.equal(setPub.data.public_url, 'https://lingqun.example.com');
+    assert.equal(setPub.data.is_custom_domain, true);
+    const statusWithPub = await apiCall('/status');
+    assert.equal(statusWithPub.data.public_url, 'https://lingqun.example.com');
+
+    const rotated = await apiCall(`/agents/${doubaoId}/rotate-key`, { method: 'POST', key: ownerKey, body: {} });
+    assert.equal(rotated.status, 201);
+    assert.equal(rotated.data.mcp_endpoint, 'https://lingqun.example.com/api/v1/mcp');
+    const newDoubaoKey = rotated.data.token.token;
+    assert.notEqual(newDoubaoKey, doubaoKey);
+    const oldKeyCall = await apiCall('/mcp', {
+      method: 'POST', headers: { Authorization: `Bearer ${doubaoKey}` },
+      body: { jsonrpc: '2.0', id: 11, method: 'ping' }
+    });
+    assert.equal(oldKeyCall.status, 401, 'old agent key must be revoked immediately after rotate-key');
+    const newKeyCall = await apiCall('/mcp', {
+      method: 'POST', headers: { Authorization: `Bearer ${newDoubaoKey}` },
+      body: { jsonrpc: '2.0', id: 12, method: 'ping' }
+    });
+    assert.equal(newKeyCall.status, 200, 'rotated agent key must authenticate /api/v1/mcp cleanly');
   } finally {
     if (app) await app.close();
     await new Promise(r => mock.close(r));

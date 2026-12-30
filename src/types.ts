@@ -9,6 +9,7 @@ export interface Env {
   LINGQUN_MASTER_KEY?: string;
   LINGQUN_PREVIOUS_MASTER_KEY?: string;
   LINGQUN_ALLOW_LOCAL_BRIDGES?: string;
+  LINGQUN_PUBLIC_URL?: string;
 }
 
 export type PrincipalKind = 'owner' | 'human' | 'agent';

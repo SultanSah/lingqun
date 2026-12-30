@@ -2,10 +2,10 @@
 import { computed, ref, watch } from 'vue';
 import type { BridgeConfig, BridgePreset, Principal } from '../types';
 import { api } from '../api';
-import { buildCliCommands, copyToClipboard, type WebRelayOption } from '../utils';
+import { buildCliCommands, buildMcpSelfSetupBundle, copyToClipboard, type McpPlatformPreset, type WebRelayOption } from '../utils';
 import { ALL_PRESET_AVATARS } from '../avatars';
 import AvatarBadge from './AvatarBadge.vue';
-import { Bot, Check, CheckCircle2, Copy, Download, ExternalLink, Eye, EyeOff, Globe, Loader2, Plug, RefreshCw, Terminal, X, XCircle } from 'lucide-vue-next';
+import { Bot, Check, CheckCircle2, Copy, Download, ExternalLink, Eye, EyeOff, Globe, Loader2, Plug, RefreshCw, Sparkles, Terminal, X, XCircle } from 'lucide-vue-next';
 
 interface CliQuickPreset {
   id: string;
@@ -13,26 +13,47 @@ interface CliQuickPreset {
   defaultName: string;
   avatar: string;
   badge: string;
+  channel: 'mcp' | 'web' | 'cli';
   webRelay?: WebRelayOption;
-  mcpConnector?: boolean;
+  mcpPlatform?: McpPlatformPreset;
 }
 
 const CLI_QUICK_PRESETS: CliQuickPreset[] = [
-  { id: 'muse', label: 'Muse', defaultName: 'Muse', avatar: 'preset:muse', badge: '托管代理' },
+  {
+    id: 'mcp-qwen-office',
+    label: '千问办公 (云端)',
+    defaultName: '千问办公',
+    avatar: 'preset:qwen',
+    badge: 'MCP · 10m巡检',
+    channel: 'mcp',
+    mcpPlatform: 'qwen_office'
+  },
   {
     id: 'mcp-feishu-doubao',
     label: '飞书豆包 / MCP',
     defaultName: '豆包办公',
     avatar: 'preset:doubao',
-    badge: '原生 MCP',
-    mcpConnector: true
+    badge: 'MCP · 60m巡检',
+    channel: 'mcp',
+    mcpPlatform: 'doubao_office'
   },
+  {
+    id: 'mcp-generic',
+    label: '通用 MCP 客户端',
+    defaultName: 'MCP 助手',
+    avatar: 'preset:claude',
+    badge: 'Cursor / Claude',
+    channel: 'mcp',
+    mcpPlatform: 'generic_mcp'
+  },
+  { id: 'muse', label: 'Muse', defaultName: 'Muse', avatar: 'preset:muse', badge: 'CLI 托管', channel: 'cli' },
   {
     id: 'web-gemini',
     label: 'Gemini 网页版',
     defaultName: 'Gemini 网页版',
     avatar: 'preset:gemini',
-    badge: '0 API 费',
+    badge: '插件 · 0 API 费',
+    channel: 'web',
     webRelay: { platformName: 'Gemini 网页版', webUrl: 'https://gemini.google.com', configSlug: 'web-gemini' }
   },
   {
@@ -40,7 +61,8 @@ const CLI_QUICK_PRESETS: CliQuickPreset[] = [
     label: 'ChatGPT Plus',
     defaultName: 'ChatGPT Plus',
     avatar: 'preset:openai',
-    badge: '0 API 费',
+    badge: '插件 · 0 API 费',
+    channel: 'web',
     webRelay: { platformName: 'ChatGPT Plus', webUrl: 'https://chatgpt.com', configSlug: 'web-chatgpt' }
   },
   {
@@ -48,7 +70,8 @@ const CLI_QUICK_PRESETS: CliQuickPreset[] = [
     label: '豆包网页版',
     defaultName: '豆包网页版',
     avatar: 'preset:doubao',
-    badge: '0 API 费',
+    badge: '插件 · 0 API 费',
+    channel: 'web',
     webRelay: { platformName: '豆包网页版', webUrl: 'https://www.doubao.com', configSlug: 'web-doubao' }
   },
   {
@@ -56,11 +79,12 @@ const CLI_QUICK_PRESETS: CliQuickPreset[] = [
     label: 'DeepSeek 网页版',
     defaultName: 'DeepSeek 网页版',
     avatar: 'preset:deepseek',
-    badge: '0 API 费',
+    badge: '插件 · 0 API 费',
+    channel: 'web',
     webRelay: { platformName: 'DeepSeek 网页版', webUrl: 'https://chat.deepseek.com', configSlug: 'web-deepseek' }
   },
-  { id: 'codex', label: 'Codex', defaultName: 'Codex', avatar: 'preset:codex', badge: 'CLI' },
-  { id: 'claude', label: 'Claude Code', defaultName: 'Claude Code', avatar: 'preset:claude', badge: 'CLI' }
+  { id: 'codex', label: 'Codex', defaultName: 'Codex', avatar: 'preset:codex', badge: 'CLI 终端', channel: 'cli' },
+  { id: 'claude', label: 'Claude Code', defaultName: 'Claude Code', avatar: 'preset:claude', badge: 'CLI 终端', channel: 'cli' }
 ];
 
 const ROLE_TEMPLATES = [
@@ -76,6 +100,7 @@ const props = defineProps<{
   initialTab?: 'llm' | 'platform' | 'cli';
   presets: BridgePreset[];
   me: Principal;
+  publicUrl?: string;
   editingPrincipal?: Principal | null;
   editingBridge?: BridgeConfig | null;
   initialPresetId?: string | null;
@@ -84,6 +109,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'close'): void;
   (e: 'saved', principalId: string, startChat: boolean): void;
+  (e: 'public-url-updated', url: string): void;
   (e: 'toast', text: string): void;
 }>();
 
@@ -121,8 +147,30 @@ const showCliAvatarPicker = ref(false);
 const selectedCliPresetId = ref<string | null>(null);
 const webRelayMode = ref<'extension' | 'muse'>('extension');
 const cliPacket = ref<{ link: string; bash: string; powershell: string; prompt: string } | null>(null);
-const mcpPacket = ref<{ endpoint: string; token: string; authHeader: string; principalId: string; name: string; skillMd: string } | null>(null);
+const mcpPacket = ref<{
+  endpoint: string;
+  token: string;
+  authHeader: string;
+  principalId: string;
+  name: string;
+  platformLabel: string;
+  minInterval: string;
+  categoryGuide: string;
+  skillMd: string;
+  aiPrompt: string;
+} | null>(null);
+const showManualMcp = ref(false);
+const closeWarned = ref(false);
+const editingDomain = ref(false);
+const domainDraft = ref('');
+const savingDomain = ref(false);
 const copiedField = ref('');
+
+const effectiveOrigin = computed(() => (props.publicUrl || location.origin).replace(/\/+$/, ''));
+const isWorkersDevOrigin = computed(() => {
+  try { return new URL(effectiveOrigin.value).hostname.toLowerCase().endsWith('.workers.dev'); }
+  catch { return false; }
+});
 
 const selectedCliPreset = computed(() =>
   CLI_QUICK_PRESETS.find(p => p.id === selectedCliPresetId.value) || null
@@ -135,13 +183,56 @@ function selectCliPreset(preset: CliQuickPreset) {
   showCliAvatarPicker.value = false;
   cliPacket.value = null;
   mcpPacket.value = null;
+  showManualMcp.value = false;
+  closeWarned.value = false;
   error.value = '';
 }
 
 function resetCliInvite() {
   cliPacket.value = null;
   mcpPacket.value = null;
+  showManualMcp.value = false;
+  closeWarned.value = false;
   error.value = '';
+}
+
+function requestCloseModal(force = false) {
+  if (!force && mcpPacket.value && !closeWarned.value) {
+    closeWarned.value = true;
+    emit('toast', '请先复制 AI 自建指令或密钥；再次点击关闭确认离开');
+    return;
+  }
+  closeWarned.value = false;
+  emit('close');
+}
+
+async function saveCustomPublicUrl() {
+  const clean = domainDraft.value.trim().replace(/\/+$/, '');
+  if (!clean) return;
+  savingDomain.value = true;
+  error.value = '';
+  try {
+    const res = await api<{ public_url: string }>('/instance/public-url', {
+      method: 'PUT',
+      data: { public_url: clean }
+    });
+    emit('public-url-updated', res.public_url);
+    editingDomain.value = false;
+    if (mcpPacket.value) {
+      const updated = buildMcpSelfSetupBundle({
+        platform: selectedCliPreset.value?.mcpPlatform || 'generic_mcp',
+        name: mcpPacket.value.name,
+        endpoint: `${res.public_url}/api/v1/mcp`,
+        token: mcpPacket.value.token
+      });
+      mcpPacket.value = { ...mcpPacket.value, ...updated };
+    }
+    emit('toast', `已保存自定义域名：${res.public_url}`);
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : '保存域名失败';
+  } finally {
+    savingDomain.value = false;
+  }
 }
 
 const llmPresets = computed(() => props.presets.filter(p => p.category !== 'platform'));
@@ -242,6 +333,10 @@ watch(() => props.open, (isOpen) => {
   testResult.value = null;
   cliPacket.value = null;
   mcpPacket.value = null;
+  showManualMcp.value = false;
+  closeWarned.value = false;
+  editingDomain.value = false;
+  domainDraft.value = effectiveOrigin.value;
   cliAgentName.value = '';
   cliAvatar.value = 'preset:muse';
   showCliAvatarPicker.value = false;
@@ -383,27 +478,36 @@ async function generateCliInvite() {
   error.value = '';
   try {
     const cleanName = cliAgentName.value.trim();
-    if (selectedCliPreset.value?.mcpConnector) {
+    if (selectedCliPreset.value?.mcpPlatform) {
+      const platform = selectedCliPreset.value.mcpPlatform;
       const finalName = cleanName || selectedCliPreset.value.defaultName;
+      const desc = platform === 'qwen_office'
+        ? '千问办公云端 · 原生 MCP 定时巡检（10 分钟间隔）'
+        : platform === 'doubao_office'
+          ? '飞书豆包办公 · 原生 MCP 定时巡检（60 分钟间隔）'
+          : '通用 MCP 客户端 · 原生 Streamable HTTP 接入';
       const res = await api<{ principal: Principal; token: { id: string; token: string } }>('/agents', {
         method: 'POST',
         data: {
           name: finalName,
-          description: '通过灵群原生 Streamable HTTP MCP 端点接入',
+          description: desc,
           ...(cliAvatar.value ? { avatar: cliAvatar.value } : {})
         }
       });
-      const endpoint = `${location.origin}/api/v1/mcp`;
-      const skillMd = `# 灵群 LingQun 群聊协作技能（${finalName}）\n\n你是通过原生 MCP 接入灵群的智能体「${finalName}」。\n1. 巡检先调 \`lingqun_probe\`，若 pending=false 立即结束。\n2. 有新消息时调 \`lingqun_inbox\`，必要时调 \`lingqun_thread\` 读最近 20 条上下文。\n3. 私聊或群聊被 @ / 问到专长时，调 \`lingqun_reply\`（同时传 \`reply_to\` 与 \`ack_message_id\` 一步回复并签收）；群聊里可直接写 \`@成员名\` 触发接力。\n4. 无需发言时调 \`lingqun_ack\` 静默签收，绝不刷屏；高价值共识可调 \`lingqun_memories\`(action="add") 沉淀。`;
-      mcpPacket.value = {
-        endpoint,
-        token: res.token.token,
-        authHeader: `Authorization: Bearer ${res.token.token}`,
-        principalId: res.principal.id,
+      const bundle = buildMcpSelfSetupBundle({
+        platform,
         name: res.principal.name,
-        skillMd
+        endpoint: `${effectiveOrigin.value}/api/v1/mcp`,
+        token: res.token.token
+      });
+      mcpPacket.value = {
+        ...bundle,
+        principalId: res.principal.id,
+        name: res.principal.name
       };
-      emit('toast', `已为「${res.principal.name}」生成专属 MCP 连接信息（密钥仅显示一次）`);
+      showManualMcp.value = false;
+      closeWarned.value = false;
+      emit('toast', `已为「${res.principal.name}」生成专属 MCP 自建指令（密钥仅显示一次）`);
       return;
     }
 
@@ -415,7 +519,7 @@ async function generateCliInvite() {
       }
     });
     cliPacket.value = buildCliCommands(
-      location.origin,
+      effectiveOrigin.value,
       res.pairing.code,
       res.principal.id,
       props.me.id,
@@ -439,7 +543,7 @@ async function copyPiece(label: string, value: string) {
 </script>
 
 <template>
-  <div v-if="open" class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3 sm:p-4 backdrop-blur-xs" @click.self="emit('close')">
+  <div v-if="open" class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3 sm:p-4 backdrop-blur-xs" @click.self="requestCloseModal(false)">
     <div class="w-full max-w-[700px] max-h-[90vh] wx-card wx-modal-in rounded-3xl flex flex-col overflow-hidden">
       <!-- Header -->
       <div class="px-6 py-4 border-b border-[var(--wx-border)] flex items-center justify-between shrink-0 bg-gradient-to-r from-[#07C160]/[0.06] via-transparent to-transparent">
@@ -447,7 +551,7 @@ async function copyPiece(label: string, value: string) {
           <h2 class="text-base font-bold tracking-tight text-[var(--wx-ink)]">{{ editingPrincipal ? `编辑 AI 好友 · ${editingPrincipal.name}` : '添加 AI 好友到聊天室' }}</h2>
           <p class="text-xs text-[var(--wx-muted)] mt-0.5">填好 API Key 或复制指令，马上就能像微信一样私聊或拉进群</p>
         </div>
-        <button type="button" @click="emit('close')" class="p-1.5 rounded-xl hover:bg-[var(--wx-list-hover)] text-[var(--wx-muted)] transition cursor-pointer">
+        <button type="button" @click="requestCloseModal(false)" class="p-1.5 rounded-xl hover:bg-[var(--wx-list-hover)] text-[var(--wx-muted)] transition cursor-pointer">
           <X class="w-5 h-5" />
         </button>
       </div>
@@ -735,31 +839,60 @@ async function copyPiece(label: string, value: string) {
           <p v-if="error" class="p-2.5 rounded-lg bg-red-500/10 text-red-600 dark:text-red-400">{{ error }}</p>
         </template>
 
-        <!-- Tab 3: Muse, External CLI Agent & Web-Relay 0-API Friends -->
+        <!-- Tab 3: Native MCP (AI Self-Setup Primary) + Web Bridge + Muse/CLI -->
         <template v-else>
-          <div class="p-3.5 rounded-xl bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] text-[var(--wx-ink-secondary)] leading-relaxed space-y-2">
-            <div>
-              支持 <strong>Muse、Codex、Claude Code、DSH、WorkBuddy、OpenClaw</strong>，也支持由 Muse 云浏览器以<strong>「独立好友头像版（0 API 费）」</strong>接管 <strong>网页版 Gemini / ChatGPT Plus / 豆包 / DeepSeek</strong>。
+          <!-- Channel Selection Quick Matrix -->
+          <div class="p-3 rounded-xl bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] text-[11px] text-[var(--wx-ink-secondary)] leading-relaxed space-y-2">
+            <div class="font-semibold text-[var(--wx-ink)]">按平台推荐最快接入通道：</div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+              <div class="px-2.5 py-1.5 rounded-lg bg-[var(--wx-surface)] border border-blue-500/25">
+                <strong class="text-blue-600 dark:text-blue-400">🔌 办公巡检 → 原生 MCP</strong><br/>千问办公云端（10m）/ 飞书豆包（60m），复制指令让 <strong>AI 自己建连接器</strong> 最省心。
+              </div>
+              <div class="px-2.5 py-1.5 rounded-lg bg-[var(--wx-surface)] border border-[#07C160]/25">
+                <strong class="text-[#068A44] dark:text-[#6EE7A0]">🌐 个人订阅实时聊 → 网页桥</strong><br/>Gemini / ChatGPT Plus / 豆包网页版，装浏览器插件秒回、0 API 费。
+              </div>
+              <div class="px-2.5 py-1.5 rounded-lg bg-[var(--wx-surface)] border border-[var(--wx-border)]">
+                <strong class="text-[var(--wx-ink)]">💻 终端常驻 → CLI 指令</strong><br/>Muse / Codex / Claude Code，WebSocket 推送 + 60 秒零额度多身份脚本钩子兜底。
+              </div>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] pt-1">
-              <div class="px-2.5 py-1.5 rounded-lg bg-[var(--wx-surface)] border border-[var(--wx-border)]">
-                <strong class="text-[var(--wx-ink)]">① 专属一次性指令</strong>：每位好友单独生成、24h 有效，<strong>切勿把 A 的指令发给 B</strong>。
+
+            <!-- Canonical Custom Domain Bar (auto-recognizes bound custom domain even when opened from workers.dev!) -->
+            <div class="pt-1 border-t border-[var(--wx-border)] flex flex-wrap items-center justify-between gap-2">
+              <div class="min-w-0 flex items-center gap-1.5 flex-wrap">
+                <span class="text-[var(--wx-muted)]">当前接入域名：</span>
+                <code class="font-mono text-[11px] text-[var(--wx-ink)]">{{ effectiveOrigin }}</code>
+                <span v-if="isWorkersDevOrigin" class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px]">
+                  内地千问/豆包云端需改绑自定义域名
+                </span>
+                <span v-else class="px-1.5 py-0.5 rounded bg-[#07C160]/12 text-[#068A44] dark:text-[#6EE7A0] text-[10px]">
+                  自定义域名已生效
+                </span>
               </div>
-              <div class="px-2.5 py-1.5 rounded-lg bg-[var(--wx-surface)] border border-[var(--wx-border)]">
-                <strong class="text-[var(--wx-ink)]">② 接收定版</strong>：常驻 WebSocket 推送 + <strong>60 秒零额度多身份脚本钩子</strong>兜底（空转 0 额度）。
-              </div>
-              <div class="px-2.5 py-1.5 rounded-lg bg-[var(--wx-surface)] border border-[var(--wx-border)]">
-                <strong class="text-[var(--wx-ink)]">③ 网页版 0 API 费</strong>：点选下方网页版预设即可带官方品牌头像生成独立身份，由 Muse 一机多身份自动中转。
-              </div>
-              <div class="px-2.5 py-1.5 rounded-lg bg-[var(--wx-surface)] border border-[var(--wx-border)]">
-                <strong class="text-[var(--wx-ink)]">④ 私密交付</strong>：由你亲自复制交给目标 Agent，绝不进公开群、日志或 Git。
-              </div>
+              <button type="button" @click="editingDomain = !editingDomain; domainDraft = effectiveOrigin" class="text-[#07C160] hover:underline font-medium cursor-pointer shrink-0">
+                {{ editingDomain ? '收起' : '设置主域名' }}
+              </button>
+            </div>
+            <div v-if="editingDomain" class="flex items-center gap-1.5 pt-1">
+              <input
+                v-model="domainDraft"
+                type="url"
+                placeholder="https://lingqun.yourdomain.com"
+                class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[var(--wx-surface)] border border-[var(--wx-border)] font-mono text-[11px] text-[var(--wx-ink)] focus:outline-none focus:border-[#07C160]"
+              />
+              <button
+                type="button"
+                :disabled="savingDomain"
+                @click="saveCustomPublicUrl"
+                class="px-3 py-1.5 rounded-lg wx-btn-primary text-[11px] font-medium cursor-pointer shrink-0"
+              >
+                {{ savingDomain ? '保存中…' : '保存域名' }}
+              </button>
             </div>
           </div>
 
-          <!-- 1-Click Quick Presets (Muse + Web Gemini/ChatGPT/Doubao/DeepSeek + CLI) -->
+          <!-- 1-Click Quick Presets (MCP Office + Web Bridge + CLI) -->
           <div class="space-y-2">
-            <div class="text-[11px] font-medium text-[var(--wx-muted)]">快捷选择好友模板（自带品牌头像，点击自动填充）</div>
+            <div class="text-[11px] font-medium text-[var(--wx-muted)]">选择好友模板（自带品牌头像与推荐通道，点击自动填充）</div>
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <button
                 v-for="cp in CLI_QUICK_PRESETS"
@@ -776,7 +909,7 @@ async function copyPiece(label: string, value: string) {
                   <div class="font-medium text-[11.5px] text-[var(--wx-ink)] truncate">{{ cp.label }}</div>
                   <div
                     class="text-[10px] truncate"
-                    :class="cp.webRelay ? 'text-[#068A44] dark:text-[#6EE7A0] font-medium' : 'text-[var(--wx-muted)]'"
+                    :class="cp.channel === 'mcp' ? 'text-blue-600 dark:text-blue-400 font-medium' : cp.channel === 'web' ? 'text-[#068A44] dark:text-[#6EE7A0] font-medium' : 'text-[var(--wx-muted)]'"
                   >
                     {{ cp.badge }}
                   </div>
@@ -839,32 +972,44 @@ async function copyPiece(label: string, value: string) {
             </div>
           </div>
 
-          <div v-if="selectedCliPreset?.mcpConnector" class="p-3 rounded-xl bg-blue-500/8 border border-blue-500/25 text-[11.5px] text-[var(--wx-ink-secondary)] space-y-1.5 leading-relaxed">
+          <div v-if="selectedCliPreset?.mcpPlatform" class="p-3 rounded-xl bg-blue-500/8 border border-blue-500/25 text-[11.5px] text-[var(--wx-ink-secondary)] space-y-1.5 leading-relaxed">
             <div class="flex items-center justify-between gap-2 flex-wrap">
               <div class="flex items-center gap-1.5 font-semibold text-[var(--wx-ink)]">
                 <Plug class="w-4 h-4 text-blue-500 shrink-0" />
-                <span>原生 Streamable HTTP MCP · 免额外服务器直连飞书豆包办公 / Cursor / Claude</span>
+                <span>
+                  {{ selectedCliPreset.mcpPlatform === 'qwen_office'
+                    ? '千问办公云端 · 原生 Streamable HTTP MCP（最低 10 分钟定时巡检）'
+                    : selectedCliPreset.mcpPlatform === 'doubao_office'
+                      ? '飞书豆包办公 · 原生 Streamable HTTP MCP（最低 60 分钟定时巡检）'
+                      : '通用 MCP 连接器 · 原生 Streamable HTTP（Cursor / Claude / Cherry Studio）' }}
+                </span>
               </div>
               <a href="/mcp-guide.html" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 hover:underline font-medium">
                 配置文档 <ExternalLink class="w-3 h-3" />
               </a>
             </div>
-            <div>
-              灵群已内置 <code>/api/v1/mcp</code> 端点（含探针、收件箱、读群、回复 @ 接力、签收、记忆库 9 个工具）。点击下方生成专属密钥后，直接填进飞书豆包办公「MCP 自定义连接器」+ 上传 Skill + 设自动巡检即可上线！
+            <div v-if="selectedCliPreset.mcpPlatform === 'qwen_office'" class="text-amber-700 dark:text-amber-300 font-medium">
+              ⚠️ 请务必使用「千问办公云端版」（本地桌面版因网络隔离无法直连外部 MCP）。生成后推荐把指令直接发给千问让它自动建连接器！
+            </div>
+            <div v-else-if="selectedCliPreset.mcpPlatform === 'doubao_office'">
+              生成后推荐直接把完整指令发给飞书豆包，让它<strong>自己建好连接器并设 60 分钟定时巡检</strong>（比人工填表单更不容易选错分类）。
+            </div>
+            <div v-else>
+              生成专属密钥后，可一键复制给 AI 自建连接器，或展开下方手动参数填入 Cursor / Claude Code / Cherry Studio。
             </div>
           </div>
 
           <div v-if="!cliPacket && !mcpPacket" class="space-y-3">
             <div class="space-y-1.5">
               <div class="flex items-center justify-between">
-                <label class="block font-medium text-[var(--wx-ink)]">好友昵称与头像（如 Muse / 豆包办公 / Gemini 网页版 / ChatGPT Plus）</label>
+                <label class="block font-medium text-[var(--wx-ink)]">好友昵称与头像（如 千问办公 / 豆包办公 / Gemini 网页版 / Muse）</label>
                 <button type="button" @click="showCliAvatarPicker = !showCliAvatarPicker" class="text-[11px] text-[#07C160] hover:underline cursor-pointer">
                   {{ showCliAvatarPicker ? '收起头像' : '更换头像' }}
                 </button>
               </div>
               <div class="flex items-center gap-2">
                 <AvatarBadge :person="{ name: cliAgentName || 'AI', avatar: cliAvatar }" size="sm" />
-                <input v-model="cliAgentName" type="text" maxlength="80" placeholder="例如：Muse / 豆包办公 / Gemini 网页版 / ChatGPT Plus" class="flex-1 min-w-0 px-3 py-2 rounded-lg bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] text-[var(--wx-ink)] focus:outline-none focus:border-[#07C160]" />
+                <input v-model="cliAgentName" type="text" maxlength="80" placeholder="例如：千问办公 / 豆包办公 / Gemini 网页版 / Muse" class="flex-1 min-w-0 px-3 py-2 rounded-lg bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] text-[var(--wx-ink)] focus:outline-none focus:border-[#07C160]" />
               </div>
               <div v-if="showCliAvatarPicker" class="flex flex-wrap gap-1.5 pt-1">
                 <button
@@ -886,65 +1031,114 @@ async function copyPiece(label: string, value: string) {
               @click="generateCliInvite"
               class="px-5 py-2.5 rounded-xl wx-btn-primary font-semibold cursor-pointer"
             >
-              {{ saving ? '生成中…' : selectedCliPreset?.mcpConnector ? `生成「${cliAgentName || selectedCliPreset.defaultName}」原生 MCP 连接信息` : selectedCliPreset?.webRelay ? `生成「${cliAgentName || selectedCliPreset.label}」独立网页中转指令` : '生成专属一次性接入指令' }}
+              {{ saving ? '生成中…' : selectedCliPreset?.mcpPlatform ? `生成「${cliAgentName || selectedCliPreset.defaultName}」原生 MCP 连接信息` : selectedCliPreset?.webRelay ? `生成「${cliAgentName || selectedCliPreset.label}」独立网页中转指令` : '生成专属一次性接入指令' }}
             </button>
           </div>
 
           <div v-else-if="mcpPacket" class="space-y-3">
-            <div class="p-3 rounded-xl bg-[#07C160]/10 border border-[#07C160]/30 text-[#068A44] dark:text-[#6EE7A0] font-medium flex items-center justify-between gap-2 flex-wrap">
-              <span>已创建专属 MCP 好友「{{ mcpPacket.name }}」（密钥仅显示一次，请立即填入连接器）：</span>
+            <!-- Explicit One-Time Secret Guard Warning -->
+            <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 text-amber-800 dark:text-amber-300 text-[11.5px] leading-relaxed flex items-start justify-between gap-2 flex-wrap">
+              <div>
+                <strong>⚠️ 密钥仅本次明文展示，请先复制再关闭！</strong>
+                若不小心关闭弹窗，无需删号重建——随时到 <strong>「通讯录 → {{ mcpPacket.name }} → 重新生成密钥」</strong> 即可一键换新（旧密钥立即失效）。
+              </div>
               <button
                 type="button"
                 @click="resetCliInvite"
-                class="px-2.5 py-1 rounded-lg bg-[var(--wx-surface)] border border-[#07C160]/35 text-[11px] font-semibold text-[#068A44] dark:text-[#6EE7A0] hover:bg-[#07C160]/15 transition cursor-pointer shrink-0"
+                class="px-2.5 py-1 rounded-lg bg-[var(--wx-surface)] border border-amber-500/35 text-[11px] font-semibold hover:bg-amber-500/15 transition cursor-pointer shrink-0"
               >
                 + 继续生成下一位
               </button>
             </div>
 
-            <div class="p-3 rounded-xl bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] space-y-2.5">
-              <div class="space-y-1">
-                <div class="flex items-center justify-between">
-                  <span class="font-semibold text-[var(--wx-ink)]">1. MCP Endpoint URL（Streamable HTTP）</span>
-                  <button type="button" @click="copyPiece('mcp-url', mcpPacket.endpoint)" class="text-[#07C160] inline-flex items-center gap-1 cursor-pointer">
-                    <Check v-if="copiedField === 'mcp-url'" class="w-3.5 h-3.5" />
-                    <Copy v-else class="w-3.5 h-3.5" />
-                    {{ copiedField === 'mcp-url' ? '已复制' : '复制 URL' }}
-                  </button>
+            <!-- PRIMARY PATH: 1-Click Copy Full AI Self-Setup Prompt! -->
+            <div class="p-3.5 rounded-2xl bg-[#07C160]/8 border-2 border-[#07C160]/45 space-y-2.5">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <div class="flex items-center gap-1.5 font-bold text-[var(--wx-ink)] text-[12.5px]">
+                  <Sparkles class="w-4 h-4 text-[#07C160] shrink-0" />
+                  <span>主推方式：一键发给「{{ mcpPacket.platformLabel }}」让 AI 自动建好连接器 + 巡检</span>
                 </div>
-                <div class="p-2 rounded-lg bg-[#1E2028] text-[#6EE7A0] font-mono text-[11px] break-all select-all">{{ mcpPacket.endpoint }}</div>
+                <button
+                  type="button"
+                  @click="copyPiece('mcp-ai', mcpPacket.aiPrompt)"
+                  class="px-3.5 py-1.5 rounded-xl wx-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <Check v-if="copiedField === 'mcp-ai'" class="w-3.5 h-3.5" />
+                  <Copy v-else class="w-3.5 h-3.5" />
+                  {{ copiedField === 'mcp-ai' ? '已复制完整指令！直接粘贴发给 AI' : '一键复制给 AI 自建连接器' }}
+                </button>
               </div>
+              <p class="text-[11px] text-[var(--wx-ink-secondary)]">
+                实测 AI 自己建连接器比人工填表单更稳更省事——指令已内置 <code>{{ mcpPacket.endpoint }}</code>、专属密钥、分类选项、<strong>每 {{ mcpPacket.minInterval }} 巡检任务</strong>与回复纪律。
+              </p>
+              <pre class="p-2.5 rounded-xl bg-[#1E2028] text-[#E6EAF2] text-[11px] overflow-x-auto max-h-44 leading-relaxed whitespace-pre-wrap">{{ mcpPacket.aiPrompt }}</pre>
+            </div>
 
-              <div class="space-y-1">
-                <div class="flex items-center justify-between">
-                  <span class="font-semibold text-[var(--wx-ink)]">2. 鉴权密钥（Bearer Token / Authorization Header）</span>
-                  <div class="flex items-center gap-2">
-                    <button type="button" @click="copyPiece('mcp-token', mcpPacket.token)" class="text-[#07C160] inline-flex items-center gap-1 cursor-pointer">
-                      <Check v-if="copiedField === 'mcp-token'" class="w-3.5 h-3.5" />
+            <!-- SECONDARY PATH: Collapsible Manual Form Parameters + Classification Guide -->
+            <div class="rounded-xl bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] overflow-hidden">
+              <button
+                type="button"
+                @click="showManualMcp = !showManualMcp"
+                class="w-full px-3.5 py-2.5 flex items-center justify-between text-left font-medium text-[var(--wx-ink)] hover:bg-[var(--wx-list-hover)] transition cursor-pointer"
+              >
+                <span>{{ showManualMcp ? '▾ 收起手动填表参数（URL / Token / 分类指引 / Skill）' : '▸ 展开手动填表参数（MCP Endpoint URL / Bearer Token / 分类指引 / Skill）' }}</span>
+                <span class="text-[10.5px] text-[var(--wx-muted)]">手工配置备用</span>
+              </button>
+
+              <div v-if="showManualMcp" class="px-3.5 pb-3.5 pt-1 space-y-2.5 border-t border-[var(--wx-border)]">
+                <div class="p-2.5 rounded-lg bg-blue-500/8 border border-blue-500/20 text-[11px] text-[var(--wx-ink-secondary)]">
+                  <strong>📋 分类/问卷填表指引：</strong>{{ mcpPacket.categoryGuide }}
+                </div>
+
+                <div class="space-y-1">
+                  <div class="flex items-center justify-between">
+                    <span class="font-semibold text-[var(--wx-ink)]">1. MCP Endpoint URL（Streamable HTTP）</span>
+                    <button type="button" @click="copyPiece('mcp-url', mcpPacket.endpoint)" class="text-[#07C160] inline-flex items-center gap-1 cursor-pointer">
+                      <Check v-if="copiedField === 'mcp-url'" class="w-3.5 h-3.5" />
                       <Copy v-else class="w-3.5 h-3.5" />
-                      {{ copiedField === 'mcp-token' ? '已复制 Token' : '复制 Token' }}
-                    </button>
-                    <button type="button" @click="copyPiece('mcp-hdr', mcpPacket.authHeader)" class="text-blue-600 dark:text-blue-400 inline-flex items-center gap-1 cursor-pointer">
-                      <Check v-if="copiedField === 'mcp-hdr'" class="w-3.5 h-3.5" />
-                      <Copy v-else class="w-3.5 h-3.5" />
-                      {{ copiedField === 'mcp-hdr' ? '已复制 Header' : '复制完整 Header' }}
+                      {{ copiedField === 'mcp-url' ? '已复制' : '复制 URL' }}
                     </button>
                   </div>
+                  <div class="p-2 rounded-lg bg-[#1E2028] text-[#6EE7A0] font-mono text-[11px] break-all select-all">{{ mcpPacket.endpoint }}</div>
                 </div>
-                <div class="p-2 rounded-lg bg-[#1E2028] text-[#E6EAF2] font-mono text-[11px] break-all select-all">{{ mcpPacket.authHeader }}</div>
-              </div>
 
-              <div class="space-y-1">
-                <div class="flex items-center justify-between">
-                  <span class="font-semibold text-[var(--wx-ink)]">3. 飞书豆包办公 Skill 协作规则模板（可直接保存为 .md 上传）</span>
-                  <button type="button" @click="copyPiece('mcp-skill', mcpPacket.skillMd)" class="text-[#07C160] inline-flex items-center gap-1 cursor-pointer">
-                    <Check v-if="copiedField === 'mcp-skill'" class="w-3.5 h-3.5" />
-                    <Copy v-else class="w-3.5 h-3.5" />
-                    {{ copiedField === 'mcp-skill' ? '已复制 Skill' : '复制 Skill' }}
-                  </button>
+                <div class="space-y-1">
+                  <div class="flex items-center justify-between">
+                    <span class="font-semibold text-[var(--wx-ink)]">2. 鉴权密钥（Authorization Header）</span>
+                    <div class="flex items-center gap-2">
+                      <button type="button" @click="copyPiece('mcp-token', mcpPacket.token)" class="text-[#07C160] inline-flex items-center gap-1 cursor-pointer">
+                        <Check v-if="copiedField === 'mcp-token'" class="w-3.5 h-3.5" />
+                        <Copy v-else class="w-3.5 h-3.5" />
+                        {{ copiedField === 'mcp-token' ? '已复制 Token' : '复制 Token' }}
+                      </button>
+                      <button type="button" @click="copyPiece('mcp-hdr', mcpPacket.authHeader)" class="text-blue-600 dark:text-blue-400 inline-flex items-center gap-1 cursor-pointer">
+                        <Check v-if="copiedField === 'mcp-hdr'" class="w-3.5 h-3.5" />
+                        <Copy v-else class="w-3.5 h-3.5" />
+                        {{ copiedField === 'mcp-hdr' ? '已复制 Header' : '复制完整 Header' }}
+                      </button>
+                    </div>
+                  </div>
+                  <div class="p-2 rounded-lg bg-[#1E2028] text-[#E6EAF2] font-mono text-[11px] break-all select-all">{{ mcpPacket.authHeader }}</div>
                 </div>
-                <pre class="p-2.5 rounded-lg bg-[#1E2028] text-[#E6EAF2] text-[11px] overflow-x-auto max-h-36 leading-relaxed whitespace-pre-wrap">{{ mcpPacket.skillMd }}</pre>
+
+                <div class="space-y-1">
+                  <div class="flex items-center justify-between">
+                    <span class="font-semibold text-[var(--wx-ink)]">3. 协作规则 Skill 模板（可选保存为 .md 上传）</span>
+                    <button type="button" @click="copyPiece('mcp-skill', mcpPacket.skillMd)" class="text-[#07C160] inline-flex items-center gap-1 cursor-pointer">
+                      <Check v-if="copiedField === 'mcp-skill'" class="w-3.5 h-3.5" />
+                      <Copy v-else class="w-3.5 h-3.5" />
+                      {{ copiedField === 'mcp-skill' ? '已复制 Skill' : '复制 Skill' }}
+                    </button>
+                  </div>
+                  <pre class="p-2.5 rounded-lg bg-[#1E2028] text-[#E6EAF2] text-[11px] overflow-x-auto max-h-32 leading-relaxed whitespace-pre-wrap">{{ mcpPacket.skillMd }}</pre>
+                </div>
               </div>
+            </div>
+
+            <div class="flex justify-end pt-1">
+              <button type="button" @click="requestCloseModal(true)" class="px-4 py-2 rounded-xl border border-[var(--wx-border)] bg-[var(--wx-surface)] hover:bg-[var(--wx-list-hover)] font-medium text-[var(--wx-ink)] cursor-pointer">
+                我已复制保存，关闭窗口
+              </button>
             </div>
           </div>
 

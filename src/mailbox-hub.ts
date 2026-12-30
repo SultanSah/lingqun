@@ -116,6 +116,35 @@ export class MailboxHub extends DurableObject<Env> {
       }
       return new Response(null, { status: 405 });
     }
+    if (path === '/mcp/session-close' && request.method === 'POST') {
+      const data = await request.json() as { session_id?: string };
+      const sid = typeof data?.session_id === 'string' ? data.session_id.trim().slice(0, 128) : '';
+      if (sid) {
+        const list = ((await this.ctx.storage.get<string[]>('mcp:closed_sessions')) || []).filter(s => s !== sid);
+        list.unshift(sid);
+        if (list.length > 100) list.length = 100;
+        await this.ctx.storage.put('mcp:closed_sessions', list);
+      }
+      return new Response(null, { status: 204 });
+    }
+    if (path === '/mcp/session-check' && request.method === 'GET') {
+      const sid = new URL(request.url).searchParams.get('id') || '';
+      const list = (await this.ctx.storage.get<string[]>('mcp:closed_sessions')) || [];
+      return Response.json({ closed: Boolean(sid && list.includes(sid)) });
+    }
+    if (path === '/instance/config') {
+      if (request.method === 'GET') {
+        const cfg = (await this.ctx.storage.get<{ public_url?: string | null }>('instance:config')) || {};
+        return Response.json({ public_url: cfg.public_url || null });
+      }
+      if (request.method === 'PUT') {
+        const data = await request.json() as { public_url?: string | null };
+        const clean = typeof data?.public_url === 'string' && data.public_url.trim() ? data.public_url.trim() : null;
+        await this.ctx.storage.put('instance:config', { public_url: clean });
+        return Response.json({ public_url: clean });
+      }
+      return new Response(null, { status: 405 });
+    }
     return new Response(null, { status: 404 });
   }
   private async notifySockets(payload: string, skipAuthRecheck = false) {
