@@ -858,13 +858,16 @@ export default {
       }
     }
     if (response.status === 101) return response;
+    const reqPath = new URL(request.url).pathname;
     const headers = new Headers(response.headers);
     headers.set('X-Request-Id', requestId);
     headers.set('X-Content-Type-Options', 'nosniff');
-    headers.set('Referrer-Policy', 'no-referrer');
-    if (new URL(request.url).pathname === '/sw.js') { headers.set('Cache-Control', 'no-cache'); headers.set('Service-Worker-Allowed', '/'); }
-    headers.set('X-Frame-Options', 'DENY');
-    headers.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    if (reqPath !== '/api/v1/mcp') {
+      headers.set('Referrer-Policy', 'no-referrer');
+      if (reqPath === '/sw.js') { headers.set('Cache-Control', 'no-cache'); headers.set('Service-Worker-Allowed', '/'); }
+      headers.set('X-Frame-Options', 'DENY');
+      headers.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    }
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   },
   async runScheduledPulse(env: Env, threadId: string) {

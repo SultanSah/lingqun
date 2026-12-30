@@ -531,6 +531,7 @@ onMounted(() => {
               <span class="text-[var(--wx-muted)]">{{ formatWxTime(item.at, true) }}</span>
               <span :class="item.status < 300 ? 'text-[#07C160]' : 'text-red-500'">{{ item.http_method }} {{ item.status }}</span>
               <span>{{ item.rpc_method || '-' }}</span>
+              <span class="text-[var(--wx-muted)]">{{ item.response_type || '-' }}</span>
               <span class="text-[var(--wx-muted)]">auth:{{ item.auth_source }}</span>
               <span v-if="item.error_code" class="text-red-500">err:{{ item.error_code }}</span>
               <span v-if="item.user_agent" class="text-[var(--wx-muted)] truncate max-w-[200px]">{{ item.user_agent }}</span>

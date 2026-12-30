@@ -200,15 +200,26 @@ const MCP_TOOLS = [
 
 function mcpResponse(data: unknown, status = 200, extraHeaders: HeadersInit = {}, asSse = false): Response {
   if (asSse && status === 200) {
-    const ssePayload = `event: message\ndata: ${JSON.stringify(data)}\n\n`;
+    const items = Array.isArray(data) ? data : [data];
+    const ssePayload = items.map(item => `event: message\ndata: ${JSON.stringify(item)}\n\n`).join('');
     return new Response(ssePayload, {
       status: 200,
-      headers: { 'Content-Type': 'text/event-stream; charset=utf-8', ...MCP_CORS_HEADERS, ...extraHeaders }
+      headers: {
+        ...MCP_CORS_HEADERS,
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache, no-transform',
+        'X-Accel-Buffering': 'no',
+        ...extraHeaders
+      }
     });
   }
   return new Response(JSON.stringify(data), {
     status,
-    headers: { 'Content-Type': 'application/json; charset=utf-8', ...MCP_CORS_HEADERS, ...extraHeaders }
+    headers: {
+      ...MCP_CORS_HEADERS,
+      'Content-Type': 'application/json',
+      ...extraHeaders
+    }
   });
 }
 
@@ -736,7 +747,7 @@ export async function mcpRoute(request: Request, env: Env, url: URL, ctx?: Execu
     return new Response(null, { status: 204, headers: MCP_CORS_HEADERS });
   }
   if (request.method === 'GET') {
-    const wantsSseStream = accept.includes('text/event-stream') && !accept.includes('application/json') && !accept.includes('text/html');
+    const wantsSseStream = accept.includes('text/event-stream');
     const status = wantsSseStream ? 405 : 200;
     await recordMcpDiag(env, {
       at: new Date().toISOString(), http_method: 'GET', status, auth_source: extractMcpToken(request, url).source,
@@ -747,9 +758,9 @@ export async function mcpRoute(request: Request, env: Env, url: URL, ctx?: Execu
       // Per MCP Streamable HTTP spec, stateless servers without standalone GET SSE stream return 405.
       return mcpResponse(
         {
-          name: 'lingqun-mcp',
-          transport: 'streamable-http',
-          message: 'Use HTTP POST with JSON-RPC 2.0 and Authorization: Bearer agt_... header.'
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32000, message: 'Method Not Allowed: standalone GET SSE stream is not offered; use POST.' }
         },
         405,
         { Allow: 'POST, DELETE, HEAD, OPTIONS' }
@@ -808,9 +819,11 @@ export async function mcpRoute(request: Request, env: Env, url: URL, ctx?: Execu
     return mcpResponse({ jsonrpc: '2.0', id: null, error: { code: -32700, message } }, status);
   }
 
-  // Respond with SSE only if client explicitly asks for SSE without JSON (or passes ?format=sse).
+  // Match the official @modelcontextprotocol/sdk WebStandardStreamableHTTPServerTransport default:
+  // when a Streamable HTTP client advertises Accept: text/event-stream, respond with SSE (event: message\ndata: ...\n\n)
+  // unless ?format=json is explicitly requested; plain JSON/curl callers receive application/json.
   const wantsSse = url.searchParams.get('format') === 'sse'
-    || (accept.includes('text/event-stream') && !accept.includes('application/json') && !accept.includes('*/*'));
+    || (url.searchParams.get('format') !== 'json' && accept.includes('text/event-stream'));
 
   let sessionId = incomingSession;
   let protocolVersion = incomingProto || MCP_PROTOCOL_DEFAULT;

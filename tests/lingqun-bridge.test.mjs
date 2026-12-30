@@ -1193,16 +1193,20 @@ test('Production fixes: managed bridge pending zeroing, partial SSE stream persi
     const resourcesRes = await mcpCall({ jsonrpc: '2.0', id: 22, method: 'resources/list' }, { 'Mcp-Session-Id': mcpSessionId });
     assert.deepEqual(resourcesRes.data.result, { resources: [] });
 
-    // SSE-only Accept negotiation returns text/event-stream event: message!
+    // Standard Streamable HTTP Accept (application/json, text/event-stream) returns SSE (matching official MCP SDK server default)!
     const ssePostRes = await fetch(`${base}/api/v1/mcp`, {
       method: 'POST',
-      headers: { Authorization: doubaoKey, Accept: 'text/event-stream', 'Content-Type': 'application/json' },
+      headers: { Authorization: doubaoKey, Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 23, method: 'ping' })
     });
     assert.equal(ssePostRes.status, 200);
-    assert.match(ssePostRes.headers.get('content-type') || '', /text\/event-stream/);
+    assert.equal(ssePostRes.headers.get('content-type'), 'text/event-stream');
     const sseBody = await ssePostRes.text();
     assert.match(sseBody, /event: message\ndata: \{"jsonrpc":"2\.0","id":23,"result":\{\}\}/);
+
+    // GET with combined Accept: application/json, text/event-stream also cleanly returns 405 per MCP spec
+    const getCombinedSse = await fetch(`${base}/api/v1/mcp`, { method: 'GET', headers: { Accept: 'application/json, text/event-stream' } });
+    assert.equal(getCombinedSse.status, 405);
 
     // Owner diagnostics endpoint records sanitized MCP handshake history (zero tokens)
     const diagRes = await apiCall('/mcp/diagnostics', { key: ownerKey });
