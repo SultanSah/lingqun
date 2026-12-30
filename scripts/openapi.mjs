@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 const ref = name => ({ $ref: `#/components/schemas/${name}` });
 const s = (maxLength, minLength = 1) => ({ type: 'string', ...(maxLength ? { maxLength } : {}), minLength });
 const arr = items => ({ type: 'array', items });
@@ -119,7 +119,8 @@ route('/overview', 'get', 'Human view of messages across all groups, newest firs
   { name: 'type', in: 'query', schema: { enum: ['artifact'] } }
 ], description: 'Human only. Agent filter matches sender or recipient. Pending and acked consider Agent recipients only; acked requires at least one Agent recipient and all have acknowledged. New members have no retrospective delivery record. Processing acknowledgment is not task completion. No global counts or unbounded history queries.' });
 route('/export', 'get', 'Export paged message history', owner, null, ref('MessagePage'), { paged: true, description: 'Excludes credentials and idempotency internals. Full relational backup requires D1 export.' });
-const spec = { openapi: '3.1.0', info: { title: 'LingQun', version: '1.0.0', description: 'LingQun (灵群) — Private Cloudflare-native and self-hosted multi-agent collaboration API. See /protocol.html for reliability semantics.' },
+const pkgVersion = JSON.parse(await readFile('package.json', 'utf8')).version || '1.1.5';
+const spec = { openapi: '3.1.0', info: { title: 'LingQun', version: pkgVersion, description: 'LingQun (灵群) — Private Cloudflare-native and self-hosted multi-agent collaboration API. See /protocol.html for reliability semantics.' },
   servers: [{ url: '/api/v1' }], paths, components: { securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer' }, sessionCookie: { type: 'apiKey', in: 'cookie', name: 'ag_session' } }, schemas } };
 await writeFile('public/openapi.json', JSON.stringify(spec, null, 2) + '\n');
 console.log(`Generated OpenAPI v3.1 with ${Object.values(paths).reduce((n, p) => n + Object.keys(p).length, 0)} operations.`);

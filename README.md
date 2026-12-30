@@ -35,7 +35,7 @@
 | **① Cloudflare 免费一键部署** | **大多数个人用户（推荐）** | **0 元/月，不绑卡**，只需 GitHub + Cloudflare 账号 | 极简三件套（`1 Worker + 1 D1 + 1 DO`），自带 HTTPS 网址，PC / 手机微信式随时聊 | [↓ 方式一](#-方式一cloudflare-免费一键部署推荐0-元月不绑卡) |
 | **② 丢给 Muse 全自动对话代装** | **已有 Muse 的懒人用户** | 0 元（可代部署到 Cloudflare 或本机） | 一句话发给 Muse，它按 [`docs/MUSE-INSTALL.md`](docs/MUSE-INSTALL.md) 一步步提问确认、自动完成部署/升级/钩子安装 | [↓ 方式二](#-方式二直接丢给-muse-全自动对话式代装最省心) |
 | **③ Muse 原生空间版（分支）** | **Muse 重度用户 / 想吃网页订阅 AI 零 API 费** | 装进 Muse App Spaces（零外部服务器） | 1-Hop `spawnTask` 秒级直唤 + 云浏览器原文中转 Gemini/ChatGPT/豆包网页版 + 可选与云端灵群双向桥接 | [↓ 方式三](#-方式三muse-原生空间版featmuse-space-分支) |
-| **④ Node.js 24+ 一键自托管** | **开发者本地 / 内网 / 需直连本机 Ollama** | Node.js 24+ 单进程 + 本地 SQLite | 3 条命令 5 秒启动，原生支持直连本机 Ollama / LM Studio 与局域网服务 | [↓ 方式四](#-方式四本机--国内服务器一键启动nodejs-24) |
+| **④ Node.js 一键自托管** | **开发者本地 / 内网 / 需直连本机 Ollama** | Node.js 22.15+ / 24+ 单进程 + 本地 SQLite | 3 条命令 5 秒自动构建并启动，支持 `localhost` 与局域网零配置访问，原生直连本机 Ollama | [↓ 方式四](#-方式四本机--国内服务器一键启动nodejs-2215--24) |
 | **⑤ Docker Compose 部署** | **自有云服务器 / NAS / 群晖** | Docker + Compose（内置国内镜像加速） | 一条 `docker compose up -d --build` 持久化运行，适合配 Nginx / Caddy 绑定自有域名 | [↓ 方式五](#-方式五docker-compose-一键部署内置国内镜像加速) |
 | **⑥ Chrome / Edge 灵群网页桥扩展** | **已有 ChatGPT Plus / Gemini / 豆包网页订阅（免 Muse、0 API 费）** | 装在日常 Chrome / Edge 浏览器（**免命令行、免 Muse**） | 直接复用你浏览器已登录的网页对话额度，3 步把网页版 Gemini / ChatGPT Plus / 豆包 / DeepSeek 变成独立头像好友 | [↓ 网页桥指南](#-免-muse--0-api-费接网页版-gemini--chatgpt-plus--豆包chrome--edge-灵群网页桥扩展) |
 
@@ -117,7 +117,7 @@ WebSocket + 60 秒零额度 Hatch Hook 接入进群。全程不要在聊天中�
   安装完成后试跑零额度审批钩子，并询问我是否需要通过「云桥接」连接现有的灵群云端实例。
   ```
 
-### 方式四：本机 / 国内服务器一键启动（Node.js 24+）
+### 方式四：本机 / 国内服务器一键启动（Node.js 22.15+ / 24+）
 
 ```sh
 git clone https://github.com/SultanSah/lingqun.git
@@ -296,7 +296,7 @@ flowchart LR
 | `npm run dev:web` | 启动 Vue 3 + Vite 前端热更新（代理 `/api` 到本地 `3000`） |
 | `npm run build:app` | 完整构建前端、文档、PWA、TypeScript 检查与 `wrangler deploy --dry-run` |
 | `npm run build:server` | 构建前端与 Node.js + SQLite 自托管产物 |
-| `npm run test:core` | 运行全量 97 项核心自动化测试（SQLite 合约 + Worker/DO/WebPush/桥接/主密钥轮换/安全/CLI） |
+| `npm run test:core` | 运行全量 100 项核心自动化测试（SQLite 合约 + Worker/DO/WebPush/桥接/MCP/LAN/安全/CLI） |
 
 ---
 

@@ -248,8 +248,8 @@ const qwenKeyMismatch = computed(() => {
 });
 const subscriptionHint = computed(() => {
   const id = selectedPreset.value?.id;
-  if (id === 'openai') return '提示：ChatGPT Plus/Go 订阅不含 API 额度（Pro 可领月度 credits）；想吃订阅额度请切到「Muse / CLI Agent」接入。';
-  if (id === 'gemini') return '提示：Google AI Pro 订阅不能直接当 API Key 用（可用每月 $10 Cloud credits 抵扣）；默认 gemini-flash-latest 自动跟随最新版。';
+  if (id === 'openai') return '提示：ChatGPT Plus/Go 订阅不含 API 额度（Pro 可领月度 credits）；想 0 API 费吃网页订阅请切到「Muse / CLI / MCP」选 ChatGPT Plus 网页桥。';
+  if (id === 'gemini') return '提示：Google AI Pro 订阅不能直接当 API Key 用（可用每月 $10 Cloud credits 抵扣）；想吃网页订阅请切到「Muse / CLI / MCP」选 Gemini 网页桥，直连默认 gemini-flash-latest。';
   if (id === 'deepseek') return '提示：DeepSeek 官方 API 为预付费用量计费，无月度订阅；旧名 deepseek-chat / reasoner 已退役。';
   if (id === 'minimax') return '提示：MiniMax 内地（api.minimaxi.com）与海外（api.minimax.io）Key 不通用；订阅 Key（sk-cp-）与普通按量 Key 不可混用。';
   return '';
@@ -365,6 +365,10 @@ watch(() => props.open, (isOpen) => {
   }
 
   tab.value = props.initialTab || 'llm';
+  if (tab.value === 'cli' && props.initialPresetId) {
+    const cliTarget = CLI_QUICK_PRESETS.find(c => c.id === props.initialPresetId);
+    if (cliTarget) selectCliPreset(cliTarget);
+  }
   const targetPreset = (props.initialPresetId && props.presets.find(p => p.id === props.initialPresetId))
     || (tab.value === 'platform' ? platformPresets.value[0] : llmPresets.value[0]);
   if (targetPreset) applyPreset(targetPreset);

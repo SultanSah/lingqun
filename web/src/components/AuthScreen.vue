@@ -2,7 +2,7 @@
 import { ref, computed } from 'vue';
 import { api } from '../api';
 import { copyToClipboard } from '../utils';
-import { Check, Copy, KeyRound, ShieldCheck, Sparkles, Terminal } from 'lucide-vue-next';
+import { Check, Copy, Eye, EyeOff, KeyRound, ShieldCheck, Sparkles, Terminal } from 'lucide-vue-next';
 
 const props = defineProps<{
   mode: 'setup' | 'login' | 'invite' | 'agent-invite';
@@ -17,6 +17,7 @@ const emit = defineEmits<{
 
 const name = ref('');
 const secretInput = ref(props.initialCode || '');
+const showSecret = ref(false);
 const loading = ref(false);
 const error = ref('');
 const createdKey = ref('');
@@ -130,7 +131,7 @@ async function copyInviteCmd(kind: 'bash' | 'ps', text: string) {
           <div>
             <p class="font-semibold text-[#068A44] dark:text-[#4AE08C]">账号已创建并自动登录！</p>
             <p class="mt-1 text-[var(--wx-ink-secondary)] leading-relaxed">
-              下方是你唯一的恢复密钥（仅显示一次），建议顺手复制或下载到本地备存。本浏览器已自动记住登录状态。
+              下方是你唯一的恢复密钥（仅显示一次），建议顺手复制或下载到本地备存。本浏览器已自动记住登录状态，日后也可在「设置 → 设备访问密钥」为手机/平板单独新建密钥。
             </p>
           </div>
         </div>
@@ -232,12 +233,21 @@ async function copyInviteCmd(kind: 'bash' | 'ps', text: string) {
             <KeyRound class="w-4 h-4 text-[var(--wx-muted)] absolute left-3 top-3" />
             <input
               v-model="secretInput"
-              type="password"
+              :type="showSecret ? 'text' : 'password'"
               required
               autocomplete="off"
               :placeholder="mode === 'setup' ? '粘贴部署时设置的 24 位以上密钥' : mode === 'invite' ? 'agi_...' : 'agt_...'"
-              class="w-full pl-9 pr-3.5 py-2.5 rounded-lg bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] text-sm text-[var(--wx-ink)] focus:outline-none focus:border-[#07C160]"
+              class="w-full pl-9 pr-10 py-2.5 rounded-lg bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] text-sm text-[var(--wx-ink)] focus:outline-none focus:border-[#07C160]"
             />
+            <button
+              type="button"
+              @click="showSecret = !showSecret"
+              :title="showSecret ? '隐藏密钥' : '显示密钥'"
+              class="absolute right-2.5 top-2.5 p-1 rounded text-[var(--wx-muted)] hover:text-[var(--wx-ink)] cursor-pointer"
+            >
+              <EyeOff v-if="showSecret" class="w-4 h-4" />
+              <Eye v-else class="w-4 h-4" />
+            </button>
           </div>
           <p v-if="mode === 'setup'" class="text-[11px] text-[var(--wx-muted)] leading-relaxed">
             Cloudflare 一键部署可在 Worker 设置 → Variables 中查看；本地启动可直接复制终端打印的自动生成密钥。

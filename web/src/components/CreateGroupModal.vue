@@ -24,6 +24,7 @@ const title = ref('');
 const announcement = ref(DEFAULT_GROUP_RULES);
 const routingMode = ref<'mentions' | 'roundtable' | 'router'>('mentions');
 const maxTurns = ref(3);
+const enableAutonomy = ref(false);
 const loading = ref(false);
 const error = ref('');
 
@@ -35,6 +36,7 @@ watch(() => props.open, (v) => {
     announcement.value = DEFAULT_GROUP_RULES;
     routingMode.value = 'mentions';
     maxTurns.value = 3;
+    enableAutonomy.value = false;
     error.value = '';
   }
 });
@@ -48,6 +50,15 @@ function toggle(id: string) {
   const idx = selected.value.indexOf(id);
   if (idx >= 0) selected.value.splice(idx, 1);
   else selected.value.push(id);
+}
+
+function toggleAllCandidates() {
+  const ids = candidates.value.map(c => c.id);
+  if (selected.value.length >= ids.length && ids.every(id => selected.value.includes(id))) {
+    selected.value = [];
+  } else {
+    selected.value = [...ids];
+  }
 }
 
 async function submit() {
@@ -75,10 +86,16 @@ async function submit() {
         title: title.value.trim() || defaultTitle,
         announcement: announcement.value.trim(),
         members: selected.value,
-        routing_mode: routingMode.value,
+        routing_mode: enableAutonomy.value && routingMode.value === 'mentions' ? 'roundtable' : routingMode.value,
         max_turns: maxTurns.value
       }
     });
+    if (enableAutonomy.value && props.me.kind === 'owner') {
+      await api(`/threads/${res.thread.id}/autonomy`, {
+        method: 'PUT',
+        data: { enabled: true, interval_minutes: 60, vibe: 'hybrid', include_external: true, auto_evolve: true }
+      }).catch(() => {});
+    }
     emit('created', res.thread.id);
   } catch (err) {
     error.value = err instanceof Error ? err.message : '创建失败';
@@ -99,11 +116,19 @@ async function submit() {
       <div class="grid grid-cols-1 sm:grid-cols-2 flex-1 min-h-0 overflow-hidden">
         <!-- Left Contact Checklist -->
         <div class="border-b sm:border-b-0 sm:border-r border-[var(--wx-border)] flex flex-col min-h-[240px]">
-          <div class="p-3">
-            <div class="relative">
+          <div class="p-3 flex items-center gap-1.5">
+            <div class="relative flex-1">
               <Search class="w-3.5 h-3.5 text-[var(--wx-muted)] absolute left-2.5 top-2.5" />
               <input v-model="search" type="search" placeholder="搜索联系人" class="w-full pl-8 pr-2.5 py-1.5 rounded-md bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] text-xs focus:outline-none focus:border-[#07C160]" />
             </div>
+            <button
+              v-if="candidates.length >= 2"
+              type="button"
+              @click="toggleAllCandidates"
+              class="px-2 py-1.5 rounded-md border border-[var(--wx-border)] hover:bg-[var(--wx-list-hover)] text-[11px] text-[var(--wx-ink-secondary)] shrink-0 cursor-pointer"
+            >
+              {{ selected.length >= candidates.length ? '清空' : '全选' }}
+            </button>
           </div>
           <div class="flex-1 overflow-y-auto px-2 pb-2 space-y-0.5">
             <div v-if="!candidates.length" class="py-10 px-4 text-center space-y-2.5">
@@ -170,6 +195,12 @@ async function submit() {
                 <span class="text-[11px] text-[var(--wx-muted)]">单轮最大自动接力次数（防环，推荐 2–5）</span>
                 <input v-model.number="maxTurns" type="number" min="1" max="10" class="w-14 px-2 py-1 rounded bg-[var(--wx-chat-bg)] border border-[var(--wx-border)] text-center text-xs" />
               </div>
+              <label v-if="me.kind === 'owner'" class="flex items-start gap-2 pt-1.5 cursor-pointer select-none">
+                <input v-model="enableAutonomy" type="checkbox" class="accent-[#07C160] w-3.5 h-3.5 mt-0.5 shrink-0" />
+                <span class="text-[11px] text-[var(--wx-ink-secondary)] leading-snug">
+                  同时开启 <strong class="text-[var(--wx-ink)]">自主活跃交流（每小时一轮）</strong>，让群内 AI 定时分享灵感、互相进化
+                </span>
+              </label>
             </div>
 
             <div class="space-y-1">

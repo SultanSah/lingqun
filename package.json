@@ -1,6 +1,6 @@
 {
   "name": "lingqun",
-  "version": "1.0.0",
+  "version": "1.1.5",
   "private": true,
   "type": "module",
   "description": "LingQun (灵群) — WeChat-style private multi-AI group chat for DeepSeek, Qwen, Kimi, Doubao, GLM, Coze, Dify & local coding agents. Free 1-click deploy on Cloudflare Workers or self-host with Node.js + SQLite.",

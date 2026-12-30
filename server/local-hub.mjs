@@ -6,12 +6,16 @@ import { createHash } from 'node:crypto';
 
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 
-export function createLocalMailboxHub({ database, origin, onPulse }) {
+export function createLocalMailboxHub({ database, origin, resolveRequestOrigin, onPulse }) {
   const wss = new WebSocketServer({ noServer: true });
   /** @type {Map<string, Set<{ ws: import('ws').WebSocket, principal: string, token: string, browser: boolean, connected: number, heartbeat: number | null }>>} */
   const channels = new Map();
   /** @type {Map<string, ReturnType<typeof setTimeout>>} */
   const pulseTimers = new Map();
+  /** @type {string[]} */
+  const closedMcpSessions = [];
+  /** @type {{ public_url: string | null }} */
+  const instanceConfig = { public_url: null };
 
   function getChannel(name) {
     let set = channels.get(name);
@@ -96,7 +100,8 @@ export function createLocalMailboxHub({ database, origin, onPulse }) {
 
       if (url.pathname === '/api/v1/browser/events') {
         const reqOrigin = req.headers.origin;
-        if (reqOrigin && reqOrigin !== origin.origin) {
+        const expectedOrigin = typeof resolveRequestOrigin === 'function' ? resolveRequestOrigin(req.headers.host, reqOrigin) : origin;
+        if (reqOrigin && reqOrigin !== expectedOrigin.origin) {
           socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); socket.destroy(); return;
         }
         const cookie = String(req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith('ag_session='))?.slice(11);
@@ -165,6 +170,31 @@ export function createLocalMailboxHub({ database, origin, onPulse }) {
                 pulseTimers.set(name, timer);
               }
               return new Response(null, { status: 204 });
+            }
+          }
+          if (pathname === '/mcp/session-close' && req.method === 'POST') {
+            const payload = await req.json().catch(() => ({}));
+            const sid = typeof payload?.session_id === 'string' ? payload.session_id.trim() : '';
+            if (sid) {
+              const filtered = closedMcpSessions.filter(x => x !== sid);
+              filtered.push(sid);
+              closedMcpSessions.splice(0, closedMcpSessions.length, ...filtered.slice(-100));
+            }
+            return new Response(null, { status: 204 });
+          }
+          if (pathname === '/mcp/session-check' && req.method === 'POST') {
+            const payload = await req.json().catch(() => ({}));
+            const sid = typeof payload?.session_id === 'string' ? payload.session_id.trim() : '';
+            return Response.json({ closed: Boolean(sid && closedMcpSessions.includes(sid)) });
+          }
+          if (pathname === '/instance/config') {
+            if (req.method === 'GET') return Response.json({ public_url: instanceConfig.public_url });
+            if (req.method === 'PUT') {
+              const payload = await req.json().catch(() => ({}));
+              instanceConfig.public_url = typeof payload?.public_url === 'string' && payload.public_url.trim()
+                ? payload.public_url.trim().replace(/\/+$/, '')
+                : null;
+              return Response.json({ public_url: instanceConfig.public_url });
             }
           }
           if (pathname.startsWith('/wake')) {

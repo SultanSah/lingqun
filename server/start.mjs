@@ -37,11 +37,11 @@ const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? '127.0.0.1';
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be 1–65535.');
 
-const databasePath = process.env.LINGQUN_DATABASE ?? process.env.AGENTPEERCHAT_DATABASE ?? 'data/lingqun.sqlite';
+const databasePath = process.env.LINGQUN_DATABASE?.trim() || process.env.AGENTPEERCHAT_DATABASE?.trim() || 'data/lingqun.sqlite';
 
 // Zero-friction local startup: if SETUP_SECRET is not provided in env, auto-generate
 // and persist one in data/.setup-secret so users can start with a single command.
-let setupSecret = process.env.SETUP_SECRET;
+let setupSecret = process.env.SETUP_SECRET?.trim() || '';
 let autoSecretFile = null;
 if (!setupSecret) {
   autoSecretFile = join(dirname(resolve(databasePath)), '.setup-secret');
@@ -54,7 +54,8 @@ if (!setupSecret) {
   }
 }
 
-const publicUrl = process.env.LINGQUN_PUBLIC_URL ?? process.env.AGENTPEERCHAT_PUBLIC_URL ?? `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}`;
+const explicitPublicUrl = process.env.LINGQUN_PUBLIC_URL?.trim() || process.env.AGENTPEERCHAT_PUBLIC_URL?.trim() || '';
+const publicUrl = explicitPublicUrl || `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}`;
 
 const application = await createApplication({
   worker,

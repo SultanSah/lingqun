@@ -14,8 +14,8 @@ services:
       PORT: "3000"
       # 首次初始化密钥（至少 24 位随机字符；留空则自动生成并保存在 ./data/.setup-secret）
       SETUP_SECRET: "${SETUP_SECRET:-}"
-      # 公网访问请配置你的 HTTPS 域名（例如 https://chat.example.com）；局域网试用可开启下方开关
-      LINGQUN_PUBLIC_URL: "${LINGQUN_PUBLIC_URL:-http://127.0.0.1:3000}"
+      # 公网访问请配置你的 HTTPS 域名（例如 https://chat.example.com）；留空则自动兼容本机与局域网 IP 访问
+      LINGQUN_PUBLIC_URL: "${LINGQUN_PUBLIC_URL:-}"
       LINGQUN_ALLOW_LAN_HTTP: "${LINGQUN_ALLOW_LAN_HTTP:-1}"
       # 允许访问本机/局域网模型（如 Ollama、私有 Dify、FastGPT）
       LINGQUN_ALLOW_LOCAL_BRIDGES: "${LINGQUN_ALLOW_LOCAL_BRIDGES:-1}"

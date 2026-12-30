@@ -41,9 +41,29 @@ function readBody(request, maxBytes) {
   });
 }
 
+function isLoopbackHost(hostname) {
+  return ['localhost', '127.0.0.1', '[::1]'].includes(hostname);
+}
+
 function isPrivateLanHost(hostname) {
-  return ['localhost', '127.0.0.1', '[::1]'].includes(hostname)
+  return isLoopbackHost(hostname)
     || /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(hostname);
+}
+
+function makeOriginResolver(origin, lanOk) {
+  const localHttpMode = origin.protocol === 'http:' && isPrivateLanHost(origin.hostname);
+  return function resolveRequestOrigin(rawHost, rawOrigin) {
+    if (!localHttpMode) return origin;
+    if (typeof rawOrigin === 'string' && rawOrigin === origin.origin) return origin;
+    if (typeof rawHost !== 'string' || !rawHost.trim() || /[\s/@\\]/.test(rawHost)) return origin;
+    try {
+      const candidate = new URL(`http://${rawHost.trim()}`);
+      if (isLoopbackHost(candidate.hostname) || (lanOk && isPrivateLanHost(candidate.hostname))) {
+        if (!rawOrigin || rawOrigin === candidate.origin) return candidate;
+      }
+    } catch { /* Fall back to configured origin */ }
+    return origin;
+  };
 }
 
 export async function createApplication({ worker, databasePath, setupSecret, publicUrl, assetsDirectory, migrationsDirectory, masterKey, allowLocalBridges, allowLanHttp }) {
@@ -65,10 +85,13 @@ export async function createApplication({ worker, databasePath, setupSecret, pub
   try { await chmod(path, 0o600); } catch { /* Windows NTFS ignores POSIX chmod */ }
   try { await database.migrate(resolve(migrationsDirectory)); } catch (error) { database.close(); throw error; }
 
+  const resolveRequestOrigin = makeOriginResolver(origin, lanOk);
+
   let environment;
   const hub = createLocalMailboxHub({
     database,
     origin,
+    resolveRequestOrigin,
     onPulse: threadId => {
       if (environment && typeof worker.runScheduledPulse === 'function') {
         return worker.runScheduledPulse(environment, threadId);
@@ -113,8 +136,9 @@ export async function createApplication({ worker, databasePath, setupSecret, pub
   const server = createServer(async (incoming, outgoing) => {
     try {
       if (!incoming.url?.startsWith('/') || incoming.url.startsWith('//')) throw Object.assign(new Error('Invalid request URL.'), { status: 400 });
-      const url = new URL(incoming.url, origin);
-      if (url.origin !== origin.origin) throw Object.assign(new Error('Invalid request URL.'), { status: 400 });
+      const requestOrigin = resolveRequestOrigin(incoming.headers.host, incoming.headers.origin);
+      const url = new URL(incoming.url, requestOrigin);
+      if (url.origin !== requestOrigin.origin) throw Object.assign(new Error('Invalid request URL.'), { status: 400 });
       const isUpload = url.pathname === '/api/v1/attachments' && incoming.method === 'POST';
       const maxBytes = isUpload ? MAX_UPLOAD_BODY : MAX_JSON_BODY;
       if (Number(incoming.headers['content-length']) > maxBytes) { incoming.resume(); throw Object.assign(new Error('Request is too large.'), { status: 413 }); }

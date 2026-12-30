@@ -154,7 +154,7 @@ defineExpose({ focusSearch: () => searchInputRef.value?.focus() });
         </button>
         <div
           v-if="showPlusMenu"
-          class="absolute right-0 top-10.5 w-48 py-1.5 rounded-xl bg-[var(--wx-surface)] shadow-[var(--wx-shadow-float)] border border-[var(--wx-border)] wx-modal-in z-40 text-xs"
+          class="absolute right-0 top-10.5 w-52 py-1.5 rounded-xl bg-[var(--wx-surface)] shadow-[var(--wx-shadow-float)] border border-[var(--wx-border)] wx-modal-in z-40 text-xs"
         >
           <button
             type="button"
@@ -169,15 +169,19 @@ defineExpose({ focusSearch: () => searchInputRef.value?.focus() });
             @click="showPlusMenu = false; emit('add-ai')"
             class="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-[var(--wx-list-hover)] text-[var(--wx-ink)] cursor-pointer"
           >
-            <Bot class="w-4 h-4 text-[#4D6BFE]" /> 一键添加国产 AI
+            <Bot class="w-4 h-4 text-[#4D6BFE]" /> 添加大模型 API 好友
           </button>
           <button
             v-if="me.kind === 'owner'"
             type="button"
             @click="showPlusMenu = false; emit('connect-cli')"
-            class="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-[var(--wx-list-hover)] text-[var(--wx-ink)] cursor-pointer"
+            class="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-[var(--wx-list-hover)] text-[var(--wx-ink)] text-left cursor-pointer"
           >
-            <Terminal class="w-4 h-4 text-amber-500" /> 接入外部 CLI Agent
+            <Terminal class="w-4 h-4 text-amber-500 shrink-0" />
+            <span class="leading-tight">
+              <span class="block">MCP / 网页桥 / Muse</span>
+              <span class="block text-[10px] text-[var(--wx-muted)]">千问 · 豆包 · Gemini · GPT</span>
+            </span>
           </button>
         </div>
       </div>

@@ -4,7 +4,7 @@ import type { BridgeConfig, BridgePreset, Principal } from '../types';
 import { api, allPages } from '../api';
 import { copyToClipboard } from '../utils';
 import AvatarBadge from './AvatarBadge.vue';
-import { Activity, Bot, Download, Plug, Plus, Terminal, UserPlus } from 'lucide-vue-next';
+import { Activity, Bot, Download, Globe, Plug, Plus, Terminal, UserPlus } from 'lucide-vue-next';
 
 const props = defineProps<{
   presets: BridgePreset[];
@@ -15,9 +15,16 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'add-preset', presetId: string): void;
-  (e: 'connect-cli'): void;
+  (e: 'connect-cli', cliPresetId?: string): void;
   (e: 'toast', text: string): void;
 }>();
+
+const ZERO_API_CARDS = [
+  { id: 'mcp-qwen-office', name: '千问办公 (云端 MCP)', badge: 'AI 自建 · 10m', avatar: 'preset:qwen', desc: '一键复制给千问云端自建连接器与 10 分钟定时巡检，免额外中转服务器' },
+  { id: 'mcp-feishu-doubao', name: '飞书豆包 (办公 MCP)', badge: 'AI 自建 · 60m', avatar: 'preset:doubao', desc: '一键复制给飞书豆包自建连接器与 60 分钟自动巡检，原生 9 工具全通' },
+  { id: 'web-gemini', name: '浏览器网页桥 (0 API 费)', badge: '实时秒回', avatar: 'preset:gemini', desc: '装 Chrome/Edge 扩展直连网页版 Gemini / ChatGPT Plus / 豆包，免 Muse' },
+  { id: 'muse', name: 'Muse / Codex / Claude Code', badge: 'CLI 常驻', avatar: 'preset:muse', desc: '一键生成 24h 专属指令，WebSocket 实时推送 + 60 秒零额度脚本钩子兜底' }
+];
 
 const exporting = ref(false);
 const inviteUrl = ref('');
@@ -86,6 +93,32 @@ async function exportAllHistory() {
           </div>
         </div>
       </div>
+
+      <!-- Section 0: Zero-API Subscription, Native MCP & Hosted Agents -->
+      <section v-if="me.kind === 'owner'" class="space-y-3">
+        <h2 class="text-xs font-semibold text-[var(--wx-ink-secondary)] flex items-center gap-2 px-0.5">
+          <span class="w-5 h-5 rounded-md bg-blue-500/14 text-blue-500 flex items-center justify-center"><Globe class="w-3.5 h-3.5" /></span>
+          原生 MCP 办公巡检 & 0 API 费网页订阅 / 托管 Agent
+        </h2>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <button
+            v-for="card in ZERO_API_CARDS"
+            :key="card.id"
+            type="button"
+            @click="emit('connect-cli', card.id)"
+            class="group p-4 rounded-2xl wx-card hover:border-[#07C160]/60 hover:-translate-y-0.5 text-left transition-all duration-150 flex flex-col gap-2.5 cursor-pointer"
+          >
+            <div class="flex items-center justify-between gap-1">
+              <AvatarBadge :person="{ name: card.name, avatar: card.avatar }" size="md" />
+              <span class="px-2 py-0.5 rounded-full bg-blue-500/10 group-hover:bg-[#07C160] text-blue-600 dark:text-blue-400 group-hover:text-white text-[10px] font-semibold transition-colors">{{ card.badge }}</span>
+            </div>
+            <div>
+              <div class="text-sm font-semibold text-[var(--wx-ink)] group-hover:text-[#07C160] transition-colors">{{ card.name }}</div>
+              <div class="text-[11px] text-[var(--wx-muted)] mt-0.5 line-clamp-2 leading-relaxed">{{ card.desc }}</div>
+            </div>
+          </button>
+        </div>
+      </section>
 
       <!-- Section 1: Mainland China LLMs -->
       <section class="space-y-3">

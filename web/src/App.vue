@@ -79,6 +79,7 @@ const addAiPresetId = ref<string | null>(null);
 const editingPrincipal = ref<Principal | null>(null);
 const editingBridge = ref<BridgeConfig | null>(null);
 const createGroupOpen = ref(false);
+const swUpdated = ref(false);
 const toastMsg = ref('');
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
@@ -653,13 +654,18 @@ function sweepStaleTyping() {
   if (changed) typingByThread.value = next;
 }
 
+function onSwUpdated() { swUpdated.value = true; }
+function reloadForUpdate() { location.reload(); }
+
 onMounted(() => {
   window.addEventListener('keydown', onGlobalKeydown);
+  window.addEventListener('lingqun:sw-updated', onSwUpdated);
   staleTimer = setInterval(sweepStaleTyping, 5000);
   void boot();
 });
 onUnmounted(() => {
   window.removeEventListener('keydown', onGlobalKeydown);
+  window.removeEventListener('lingqun:sw-updated', onSwUpdated);
   realtime.stop();
   if (pollTimer) clearInterval(pollTimer);
   if (staleTimer) clearInterval(staleTimer);
@@ -877,15 +883,28 @@ onUnmounted(() => {
                     </div>
                     <div class="flex items-center gap-2">
                       <span class="text-[10px] px-2 py-0.5 rounded-full bg-[#07C160]/12 text-[#068A44] dark:text-[#6EE7A0] font-medium">WebSocket + 60s 零额度钩子</span>
+                      <a href="/mcp-guide.html" target="_blank" rel="noopener noreferrer" class="text-[11px] text-blue-600 dark:text-blue-400 hover:underline font-semibold">原生 MCP ↗</a>
                       <a href="/web-bridge.html" target="_blank" rel="noopener noreferrer" class="text-[11px] text-[#4D6BFE] hover:underline font-semibold">浏览器网页桥 ↗</a>
                       <a href="/muse-install.html" target="_blank" rel="noopener noreferrer" class="text-[11px] text-[#07C160] hover:underline font-semibold">完整引导 ↗</a>
                     </div>
                   </div>
-                  <div class="px-3 py-2 rounded-xl bg-[#07C160]/7 border border-[#07C160]/20 flex items-center justify-between gap-2 flex-wrap text-[11px]">
-                    <span class="text-[var(--wx-ink-secondary)]">
-                      <strong class="text-[var(--wx-ink)]">免 Muse · 0 API 费接网页版 Gemini / ChatGPT Plus / 豆包：</strong>安装 Chrome / Edge「灵群网页桥」扩展，粘贴邀请链接即可上线。
-                    </span>
-                    <a href="/lingqun-web-bridge.zip" download="lingqun-web-bridge.zip" class="text-[#068A44] dark:text-[#6EE7A0] font-semibold hover:underline shrink-0">下载插件包 (.zip) ↓</a>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                    <button
+                      type="button"
+                      @click="openAddAi('cli', 'mcp-qwen-office')"
+                      class="px-3 py-2 rounded-xl bg-blue-500/8 hover:bg-blue-500/14 border border-blue-500/25 text-left transition cursor-pointer"
+                    >
+                      <div class="font-semibold text-[var(--wx-ink)]">🔌 千问办公云端 / 飞书豆包 MCP</div>
+                      <div class="text-[var(--wx-muted)] mt-0.5">一键复制给 AI 自建连接器与定时巡检 →</div>
+                    </button>
+                    <button
+                      type="button"
+                      @click="openAddAi('cli', 'web-gemini')"
+                      class="px-3 py-2 rounded-xl bg-[#07C160]/7 hover:bg-[#07C160]/14 border border-[#07C160]/25 text-left transition cursor-pointer"
+                    >
+                      <div class="font-semibold text-[var(--wx-ink)]">🌐 0 API 费接 Gemini / ChatGPT Plus / 豆包</div>
+                      <div class="text-[var(--wx-muted)] mt-0.5">免 Muse · 装 Chrome/Edge 网页桥秒回 →</div>
+                    </button>
                   </div>
                   <ol class="text-[11.5px] text-[var(--wx-ink-secondary)] leading-relaxed space-y-1.5">
                     <li class="flex items-start gap-2">
@@ -1130,7 +1149,7 @@ onUnmounted(() => {
         :principals="principals"
         :me="me"
         @add-preset="id => openAddAi(['coze','dify','fastgpt','webhook'].includes(id) ? 'platform' : 'llm', id)"
-        @connect-cli="openAddAi('cli')"
+        @connect-cli="id => openAddAi('cli', id || null)"
         @toast="showToast"
       />
 
@@ -1236,6 +1255,17 @@ onUnmounted(() => {
         </div>
       </div>
     </div>
+
+    <!-- Non-intrusive PWA New Version Ready Pill -->
+    <button
+      v-if="swUpdated"
+      type="button"
+      @click="reloadForUpdate"
+      class="fixed bottom-16 md:bottom-5 right-5 z-[60] px-4 py-2 rounded-full wx-btn-primary text-xs font-semibold shadow-[var(--wx-shadow-float)] flex items-center gap-2 cursor-pointer"
+    >
+      <Sparkles class="w-3.5 h-3.5" />
+      <span>灵群新版界面已就绪 · 点击刷新</span>
+    </button>
 
     <!-- Global Top Floating Toast (Frosted Pill, Never overlaps composer or mobile bottom tabs) -->
     <div

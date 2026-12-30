@@ -1313,3 +1313,74 @@ test('Production fixes: managed bridge pending zeroing, partial SSE stream persi
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('Self-host LAN/localhost same-origin works cleanly while blocking cross-origin CSRF', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'lingqun-lan-'));
+  const secret = 'lan-origin-audit-secret-more-than-24-chars';
+  let app;
+  try {
+    app = await createApplication({
+      worker,
+      databasePath: join(dir, 'lan.sqlite'),
+      setupSecret: secret,
+      publicUrl: 'http://127.0.0.1:3000',
+      allowLanHttp: true,
+      assetsDirectory: resolve('public'),
+      migrationsDirectory: resolve('migrations')
+    });
+    await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+    const port = app.server.address().port;
+    const base = `http://127.0.0.1:${port}`;
+    const setupRes = await fetch(`${base}/api/v1/setup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'LanOwner', setup_secret: secret })
+    });
+    assert.equal(setupRes.status, 201);
+    const ownerKey = (await setupRes.json()).access_key;
+
+    // 1. Browser visiting http://localhost:<port> when server started on 127.0.0.1 must succeed!
+    const localhostSession = await fetch(`http://localhost:${port}/api/v1/session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: `http://localhost:${port}` },
+      body: JSON.stringify({ access_key: ownerKey })
+    });
+    assert.equal(localhostSession.status, 200, 'localhost Origin must be allowed on local HTTP mode');
+
+    // 2. Cross-origin CSRF attack must still be strictly rejected with 403!
+    const evilSession = await fetch(`http://localhost:${port}/api/v1/session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
+      body: JSON.stringify({ access_key: ownerKey })
+    });
+    assert.equal(evilSession.status, 403, 'cross-origin CSRF must remain blocked with 403');
+
+    // 3. LocalMailboxHub directly supports /instance/config and /mcp/session-close!
+    const cfgPut = await app.hub.binding.getByName('instance:config').fetch(
+      new Request('https://notifications/instance/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ public_url: 'https://selfhost.example.com/' })
+      })
+    );
+    assert.equal((await cfgPut.json()).public_url, 'https://selfhost.example.com');
+    await app.hub.binding.getByName('mcp:closed_sessions').fetch(
+      new Request('https://notifications/mcp/session-close', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session_id: 'lqmcp_test_revoked' })
+      })
+    );
+    const chk = await app.hub.binding.getByName('mcp:closed_sessions').fetch(
+      new Request('https://notifications/mcp/session-check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session_id: 'lqmcp_test_revoked' })
+      })
+    );
+    assert.equal((await chk.json()).closed, true);
+  } finally {
+    if (app) await app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
