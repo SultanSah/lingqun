@@ -212,6 +212,18 @@ watch(() => props.thread.id, () => {
   void loadAutonomy();
 });
 
+watch(
+  () => [props.thread.title, props.thread.announcement, props.thread.routing_mode, props.thread.max_turns, props.thread.router_principal_id] as const,
+  ([t, ann, mode, turns, routerId]) => {
+    if (saving.value) return;
+    title.value = t;
+    announcement.value = ann || '';
+    routingMode.value = mode || 'mentions';
+    maxTurns.value = turns || 3;
+    routerPrincipalId.value = routerId || '';
+  }
+);
+
 const availableToAdd = computed(() =>
   props.allPrincipals.filter(p => p.active && !props.members.some(m => m.id === p.id))
 );

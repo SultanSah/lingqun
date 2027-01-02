@@ -114,8 +114,12 @@ export function parseInviteLink(raw) {
   const urlStr = match ? match[0] : trimmed;
   let url;
   try { url = new URL(urlStr); } catch { throw new Error('邀请链接格式不正确，请复制完整链接。'); }
-  if (!(url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))) {
-    throw new Error('仅支持 HTTPS 实例地址（本地开发允许 localhost / 127.0.0.1）。');
+  const isLanHttp = url.protocol === 'http:' && (
+    ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+    || /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(url.hostname)
+  );
+  if (!(url.protocol === 'https:' || isLanHttp)) {
+    throw new Error('仅支持 HTTPS 实例地址（本地与局域网自托管允许 localhost / 局域网 IP）。');
   }
   const params = new URLSearchParams(url.hash.slice(1));
   const code = params.get('agent-invite');
@@ -663,8 +667,8 @@ async function drainInbox(platformId) {
       const freshSlot = freshState.slots[platformId];
       if (!freshSlot?.enabled) break;
 
-      const afterSeq = Math.max(0, (message.seq || 0) - 8);
-      const threadRes = await apiRequest(freshSlot.base, `/threads/${encodeURIComponent(message.thread_id)}?after=${afterSeq}&limit=10`, {
+      const afterSeq = Math.max(0, (message.seq || 0) - 60);
+      const threadRes = await apiRequest(freshSlot.base, `/threads/${encodeURIComponent(message.thread_id)}?after=${afterSeq}&limit=30`, {
         token: freshSlot.token
       });
       const thread = threadRes.thread;
@@ -844,6 +848,7 @@ chrome.alarms.onAlarm.addListener(alarm => {
       const slot = state.slots[id];
       if (!slot || slot.status !== 'paired' || !slot.enabled) continue;
       const rt = getSlotRuntime(id);
+      if (rt.state === 'revoked') continue;
       if (!rt.ws || rt.ws.readyState !== WebSocket.OPEN) {
         await connectSlot(id);
       } else {

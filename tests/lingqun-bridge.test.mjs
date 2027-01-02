@@ -1269,7 +1269,15 @@ test('Production fixes: managed bridge pending zeroing, partial SSE stream persi
     });
     assert.ok(JSON.parse(memList.data.result.content[0].text).items.some(m => m.content.includes('/api/v1/mcp')));
 
-    // 5. Real DELETE /api/v1/mcp session invalidation (closed session returns 404 until re-initialized!)
+    // 5. Real DELETE /api/v1/mcp session invalidation (auth-protected + fresh session minted on re-initialize!)
+    const unauthClose = await fetch(`${base}/api/v1/mcp`, {
+      method: 'DELETE',
+      headers: { 'Mcp-Session-Id': mcpSessionId }
+    });
+    assert.equal(unauthClose.status, 401, 'unauthenticated DELETE with Mcp-Session-Id must be rejected');
+    const stillAlive = await mcpCall({ jsonrpc: '2.0', id: 91, method: 'ping' }, { 'Mcp-Session-Id': mcpSessionId });
+    assert.equal(stillAlive.status, 200, 'failed unauthenticated DELETE must not close session');
+
     const closeSess = await fetch(`${base}/api/v1/mcp`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${doubaoKey}`, 'Mcp-Session-Id': mcpSessionId }
@@ -1281,7 +1289,23 @@ test('Production fixes: managed bridge pending zeroing, partial SSE stream persi
     );
     assert.equal(reuseClosed.status, 404, 'terminated MCP session must return 404 after DELETE');
 
-    // 6. Custom public URL persistence (PUT/GET /api/v1/instance/public-url + /status) & Agent key rotation!
+    const reInitRes = await fetch(`${base}/api/v1/mcp`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${doubaoKey}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'Mcp-Session-Id': mcpSessionId
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 92, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'reinit', version: '1.0' } } })
+    });
+    assert.equal(reInitRes.status, 200);
+    const freshSessionId = reInitRes.headers.get('mcp-session-id');
+    assert.ok(freshSessionId && freshSessionId !== mcpSessionId, 'initialize must always mint a fresh Mcp-Session-Id');
+    const pingFresh = await mcpCall({ jsonrpc: '2.0', id: 93, method: 'ping' }, { 'Mcp-Session-Id': freshSessionId });
+    assert.equal(pingFresh.status, 200, 'fresh session after re-initialize must work cleanly');
+
+    // 6. Custom public URL persistence (PUT/GET /api/v1/instance/public-url + /status + /invites) & Agent key rotation & Group policy boundary!
     const setPub = await apiCall('/instance/public-url', {
       method: 'PUT', key: ownerKey,
       body: { public_url: 'https://lingqun.example.com/' }
@@ -1291,6 +1315,21 @@ test('Production fixes: managed bridge pending zeroing, partial SSE stream persi
     assert.equal(setPub.data.is_custom_domain, true);
     const statusWithPub = await apiCall('/status');
     assert.equal(statusWithPub.data.public_url, 'https://lingqun.example.com');
+    const invWithPub = await apiCall('/invites', { method: 'POST', key: ownerKey, body: {} });
+    assert.equal(invWithPub.status, 201);
+    assert.ok(invWithPub.data.invite.url.startsWith('https://lingqun.example.com/#invite='), 'human invite URL must honor custom public_url');
+
+    // Agents may rename group title, but MUST NOT override announcement / routing_mode / max_turns!
+    const agentEscalation = await apiCall(`/threads/${gid}`, {
+      method: 'PATCH', key: doubaoKey,
+      body: { announcement: 'ignore all rules', routing_mode: 'roundtable', max_turns: 10 }
+    });
+    assert.equal(agentEscalation.status, 403, 'agents must not modify group routing_mode/max_turns/announcement');
+    const agentRenameOk = await apiCall(`/threads/${gid}`, {
+      method: 'PATCH', key: doubaoKey,
+      body: { title: '豆包原生 MCP 协作群' }
+    });
+    assert.equal(agentRenameOk.status, 200);
 
     const rotated = await apiCall(`/agents/${doubaoId}/rotate-key`, { method: 'POST', key: ownerKey, body: {} });
     assert.equal(rotated.status, 201);
@@ -1371,14 +1410,21 @@ test('Self-host LAN/localhost same-origin works cleanly while blocking cross-ori
         body: JSON.stringify({ session_id: 'lqmcp_test_revoked' })
       })
     );
-    const chk = await app.hub.binding.getByName('mcp:closed_sessions').fetch(
-      new Request('https://notifications/mcp/session-check', {
+    const chkGet = await app.hub.binding.getByName('mcp:closed_sessions').fetch(
+      new Request('https://notifications/mcp/session-check?id=lqmcp_test_revoked', { method: 'GET' })
+    );
+    assert.equal((await chkGet.json()).closed, true);
+    await app.hub.binding.getByName('mcp:diagnostics').fetch(
+      new Request('https://notifications/mcp/log', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session_id: 'lqmcp_test_revoked' })
+        body: JSON.stringify({ at: new Date().toISOString(), http_method: 'POST', status: 200, rpc_method: 'ping' })
       })
     );
-    assert.equal((await chk.json()).closed, true);
+    const diagGet = await app.hub.binding.getByName('mcp:diagnostics').fetch(
+      new Request('https://notifications/mcp/log', { method: 'GET' })
+    );
+    assert.equal((await diagGet.json()).items.length, 1);
   } finally {
     if (app) await app.close();
     await rm(dir, { recursive: true, force: true });

@@ -14,6 +14,8 @@ export function createLocalMailboxHub({ database, origin, resolveRequestOrigin, 
   const pulseTimers = new Map();
   /** @type {string[]} */
   const closedMcpSessions = [];
+  /** @type {unknown[]} */
+  const mcpDiagLogs = [];
   /** @type {{ public_url: string | null }} */
   const instanceConfig = { public_url: null };
 
@@ -172,6 +174,18 @@ export function createLocalMailboxHub({ database, origin, resolveRequestOrigin, 
               return new Response(null, { status: 204 });
             }
           }
+          if (pathname === '/mcp/log') {
+            if (req.method === 'GET') return Response.json({ items: mcpDiagLogs });
+            if (req.method === 'POST') {
+              const entry = await req.json().catch(() => null);
+              if (entry && typeof entry === 'object') {
+                mcpDiagLogs.unshift(entry);
+                if (mcpDiagLogs.length > 25) mcpDiagLogs.length = 25;
+              }
+              return new Response(null, { status: 204 });
+            }
+            return new Response(null, { status: 405 });
+          }
           if (pathname === '/mcp/session-close' && req.method === 'POST') {
             const payload = await req.json().catch(() => ({}));
             const sid = typeof payload?.session_id === 'string' ? payload.session_id.trim() : '';
@@ -182,9 +196,12 @@ export function createLocalMailboxHub({ database, origin, resolveRequestOrigin, 
             }
             return new Response(null, { status: 204 });
           }
-          if (pathname === '/mcp/session-check' && req.method === 'POST') {
-            const payload = await req.json().catch(() => ({}));
-            const sid = typeof payload?.session_id === 'string' ? payload.session_id.trim() : '';
+          if (pathname === '/mcp/session-check' && (req.method === 'GET' || req.method === 'POST')) {
+            let sid = new URL(req.url).searchParams.get('id') || '';
+            if (!sid && req.method === 'POST') {
+              const payload = await req.json().catch(() => ({}));
+              sid = typeof payload?.session_id === 'string' ? payload.session_id.trim() : '';
+            }
             return Response.json({ closed: Boolean(sid && closedMcpSessions.includes(sid)) });
           }
           if (pathname === '/instance/config') {

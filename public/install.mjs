@@ -4,6 +4,7 @@
 import { createInterface as createInterface3 } from "node:readline/promises";
 import { readFile as readFile9, writeFile as writeFile8, mkdir as mkdir11, chmod as chmod6, access as access6 } from "node:fs/promises";
 import { join as join12, dirname as dirname5, resolve as resolve8 } from "node:path";
+import { pathToFileURL } from "node:url";
 import { homedir as homedir4 } from "node:os";
 import { createHash as createHash9 } from "node:crypto";
 import { spawnSync as spawnSync3, spawn as spawn7 } from "node:child_process";
@@ -3434,7 +3435,7 @@ async function automation(command, args, { cli: cli2, env: env2 = process.env, n
     for (const binName of ["lingqun", "agentpeerchat"]) {
       const launcher = join9(bin, binName);
       await writeFile5(launcher, launcherScript, { mode: 448 });
-      await chmod4(launcher, 448);
+      if (process.platform !== "win32") await chmod4(launcher, 448);
     }
     if (manager === "process") {
       await stopProcess(root);
@@ -4001,7 +4002,7 @@ if (config.pairing && existingProfile?.token && existingProfile.principal_id ===
   config = { ...existingProfile, receiving: config.receiving ?? existingProfile.receiving };
 }
 if (config.pairing) {
-  pairingClient = await import(new URL("file://" + join12(directory, "pairing-client.mjs")).href);
+  pairingClient = await import(pathToFileURL(join12(directory, "pairing-client.mjs")).href);
   const paired = await pairingClient.completePairing(config, pairingDirectory, { noWait });
   if (paired && paired.pending) pendingPairing = paired;
   else config = paired;
@@ -4025,7 +4026,7 @@ if (existingProfile?.token === config.token && existingProfile.principal_id === 
 } else {
   const connected = spawnSync3(process.execPath, [join12(directory, "lingqun.mjs"), "connect"], { env, input: JSON.stringify(config), encoding: "utf8", windowsHide: true });
   if (connected.status !== 0) throw Error("Connection verification failed. The saved identity was preserved; check access and retry.");
-  await chmod6(profile, 384);
+  if (process.platform !== "win32") await chmod6(profile, 384);
 }
 if (pairingClient) await pairingClient.clearPairing(pairingDirectory);
 console.log("Connected. Your identity, client, and private profile are saved.");

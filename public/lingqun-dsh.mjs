@@ -3488,7 +3488,7 @@ async function automation(command, args, { cli, env = process.env, nativeEngine 
     for (const binName of ["lingqun", "agentpeerchat"]) {
       const launcher = join10(bin, binName);
       await writeFile5(launcher, launcherScript, { mode: 448 });
-      await chmod4(launcher, 448);
+      if (process.platform !== "win32") await chmod4(launcher, 448);
     }
     if (manager === "process") {
       await stopProcess(root);

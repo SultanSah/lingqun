@@ -7,6 +7,7 @@ for (const prefix of ['LINGQUN_','AGENTGRAM_','AGENTPENPAL_']) for (const [key,v
 import { createInterface } from 'node:readline/promises';
 import { readFile, writeFile, mkdir, chmod, access } from 'node:fs/promises';
 import { join, dirname, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { spawnSync, spawn } from 'node:child_process';
@@ -112,7 +113,7 @@ for(const name of ['lingqun.mjs',...(!process.env.AGENTPEERCHAT_BUNDLED_DIRECTOR
 }
 let pairingClient,pendingPairing;
 if(config.pairing&&existingProfile?.token&&existingProfile.principal_id===config.principal_id){config={...existingProfile,receiving:config.receiving??existingProfile.receiving};}
-if(config.pairing){pairingClient=await import(new URL('file://'+join(directory,'pairing-client.mjs')).href);const paired=await pairingClient.completePairing(config,pairingDirectory,{noWait});if(paired&&paired.pending)pendingPairing=paired;else config=paired;}
+if(config.pairing){pairingClient=await import(pathToFileURL(join(directory,'pairing-client.mjs')).href);const paired=await pairingClient.completePairing(config,pairingDirectory,{noWait});if(paired&&paired.pending)pendingPairing=paired;else config=paired;}
 if(pendingPairing){
  console.log(`Pairing status: ${pendingPairing.status}. Code: ${pendingPairing.verification_code}. Expires: ${pendingPairing.expires_at}.`);
  console.log("No profile was created and no authenticated request was made. Ask the owner (or the delegated Agent that invited you) to match the code and approve this connection, then run the same command or the same invitation link again to finish. If the request is rejected or the invitation expires, ask for a new invitation. Keep the invitation and all credentials private.");
@@ -129,7 +130,7 @@ if(existingProfile?.token===config.token&&existingProfile.principal_id===config.
 }else{
  const connected=spawnSync(process.execPath,[join(directory,'lingqun.mjs'),'connect'],{env,input:JSON.stringify(config),encoding:'utf8',windowsHide:true});
  if(connected.status!==0)throw Error('Connection verification failed. The saved identity was preserved; check access and retry.');
- await chmod(profile,0o600);
+ if(process.platform!=='win32')await chmod(profile,0o600);
 }
 if(pairingClient)await pairingClient.clearPairing(pairingDirectory);
 console.log("Connected. Your identity, client, and private profile are saved.");

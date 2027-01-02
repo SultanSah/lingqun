@@ -778,9 +778,29 @@ export async function mcpRoute(request: Request, env: Env, url: URL, ctx?: Execu
     return new Response(null, { status: 200, headers: MCP_CORS_HEADERS });
   }
   if (request.method === 'DELETE') {
-    if (incomingSession) await markMcpSessionClosed(env, incomingSession);
+    const authSource = extractMcpToken(request, url).source;
+    if (incomingSession) {
+      try {
+        await authenticateMcpAgent(request, env, url);
+        await markMcpSessionClosed(env, incomingSession);
+      } catch (err) {
+        const status = err instanceof ApiError ? err.status : 401;
+        const code = err instanceof ApiError ? err.code : 'unauthorized';
+        const message = err instanceof Error ? err.message : 'Unauthorized';
+        await recordMcpDiag(env, {
+          at: new Date().toISOString(), http_method: 'DELETE', status, auth_source: authSource,
+          rpc_method: '', protocol_version: incomingProto, accept, response_type: 'json', session_id: incomingSession.slice(0, 24),
+          user_agent: userAgent, error_code: code
+        });
+        return mcpResponse(
+          { jsonrpc: '2.0', id: null, error: { code: -32001, message }, detail: { code, message } },
+          status,
+          status === 401 ? { 'WWW-Authenticate': 'Bearer realm="lingqun-mcp"' } : {}
+        );
+      }
+    }
     await recordMcpDiag(env, {
-      at: new Date().toISOString(), http_method: 'DELETE', status: 204, auth_source: extractMcpToken(request, url).source,
+      at: new Date().toISOString(), http_method: 'DELETE', status: 204, auth_source: authSource,
       rpc_method: '', protocol_version: incomingProto, accept, response_type: 'empty', session_id: incomingSession.slice(0, 24),
       user_agent: userAgent, error_code: ''
     });
@@ -894,7 +914,7 @@ export async function mcpRoute(request: Request, env: Env, url: URL, ctx?: Execu
         methods.push((item as JsonRpcRequest).method!);
       }
       const outcome = await handleJsonRpcMessage(item as JsonRpcRequest, agent, env, url.origin, ctx);
-      if (outcome.isInitialize && !sessionId) sessionId = `lqmcp_${crypto.randomUUID().replaceAll('-', '')}`;
+      if (outcome.isInitialize) sessionId = `lqmcp_${crypto.randomUUID().replaceAll('-', '')}`;
       if (outcome.protocolVersion) protocolVersion = outcome.protocolVersion;
       if (outcome.response) responses.push(outcome.response);
     }
@@ -916,7 +936,7 @@ export async function mcpRoute(request: Request, env: Env, url: URL, ctx?: Execu
   const reqObj = raw as JsonRpcRequest;
   const rpcMethod = typeof reqObj?.method === 'string' ? reqObj.method : '';
   const outcome = await handleJsonRpcMessage(reqObj, agent, env, url.origin, ctx);
-  if (outcome.isInitialize && !sessionId) sessionId = `lqmcp_${crypto.randomUUID().replaceAll('-', '')}`;
+  if (outcome.isInitialize) sessionId = `lqmcp_${crypto.randomUUID().replaceAll('-', '')}`;
   if (outcome.protocolVersion) protocolVersion = outcome.protocolVersion;
   const extraHeaders: Record<string, string> = {
     'MCP-Protocol-Version': protocolVersion,

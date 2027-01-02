@@ -33,7 +33,9 @@ interface TaskCardData {
   card_type: 'task';
   title: string;
   status?: 'queued' | 'working' | 'reviewing' | 'blocked' | 'done' | 'cancelled';
+  progress?: number;
   assignee?: string;
+  owner?: string;
   summary?: string;
   task_id?: string;
 }
@@ -44,6 +46,17 @@ const taskCard = computed<TaskCardData | null>(() => {
   if (c.card_type !== 'task' || typeof c.title !== 'string') return null;
   return c as unknown as TaskCardData;
 });
+
+const taskProgressPct = computed(() => {
+  const tc = taskCard.value;
+  if (!tc) return '18%';
+  if (typeof tc.progress === 'number' && Number.isFinite(tc.progress)) {
+    return `${Math.max(0, Math.min(100, Math.round(tc.progress)))}%`;
+  }
+  return tc.status === 'done' ? '100%' : tc.status === 'reviewing' ? '82%' : tc.status === 'working' ? '52%' : tc.status === 'blocked' ? '45%' : '18%';
+});
+
+const taskOwnerLabel = computed(() => taskCard.value?.assignee || taskCard.value?.owner || '');
 
 const taskStatusMeta = computed(() => {
   const s = taskCard.value?.status || 'queued';
@@ -257,7 +270,7 @@ async function copyMessage() {
           <template v-else-if="message.type === 'json'">
             <div v-if="taskCard" class="min-w-[248px] max-w-[348px] -mx-0.5 space-y-2.5">
               <div class="h-1 w-full rounded-full overflow-hidden bg-black/[0.06] dark:bg-white/[0.08]">
-                <div class="h-full rounded-full transition-all" :class="taskStatusMeta.bar" :style="{ width: taskCard.status === 'done' ? '100%' : taskCard.status === 'reviewing' ? '82%' : taskCard.status === 'working' ? '52%' : taskCard.status === 'blocked' ? '45%' : '18%' }" />
+                <div class="h-full rounded-full transition-all" :class="taskStatusMeta.bar" :style="{ width: taskProgressPct }" />
               </div>
               <div class="flex items-center justify-between gap-2">
                 <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--wx-muted)]">
@@ -268,8 +281,8 @@ async function copyMessage() {
                 </span>
               </div>
               <div class="text-[14px] font-semibold leading-snug tracking-tight">{{ taskCard.title }}</div>
-              <div v-if="taskCard.assignee" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/[0.04] dark:bg-white/[0.07] text-[11px] text-[var(--wx-ink-secondary)]">
-                负责人：{{ taskCard.assignee }}
+              <div v-if="taskOwnerLabel" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/[0.04] dark:bg-white/[0.07] text-[11px] text-[var(--wx-ink-secondary)]">
+                负责人：{{ taskOwnerLabel }}
               </div>
               <p v-if="taskCard.summary" class="text-[12.5px] opacity-85 whitespace-pre-wrap leading-relaxed">{{ taskCard.summary }}</p>
               <div v-if="taskCard.status === 'reviewing' && isOwner" class="pt-1">

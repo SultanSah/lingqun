@@ -517,7 +517,8 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
   if (path === '/invites' && method === 'POST') {
     owner(p); const code = secret('agi'), inviteId = id('inv'), expires = new Date(Date.now() + 86400000).toISOString();
     await env.DB.prepare('INSERT INTO invites(id, hash, created_by, expires_at) VALUES (?, ?, ?, ?)').bind(inviteId, await hash(code), p.id, expires).run();
-    return json({ invite: { id: inviteId, code, expires_at: expires, url: `${url.origin}/#invite=${code}` } }, 201);
+    const publicBase = await resolvePublicUrl(env, url.origin);
+    return json({ invite: { id: inviteId, code, expires_at: expires, url: `${publicBase}/#invite=${code}` } }, 201);
   }
   match = /^\/invites\/([^/]+)$/.exec(path);
   if (match && method === 'DELETE') {
@@ -668,6 +669,9 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
     const b = await body(request);
     const updates: string[] = [], values: (string | number | null)[] = [];
     if (b.title !== undefined) { updates.push('title = ?'); values.push(str(b.title, 'title', 120)); }
+    if (b.announcement !== undefined || b.routing_mode !== undefined || b.max_turns !== undefined || b.router_principal_id !== undefined) {
+      owner(p);
+    }
     if (b.announcement !== undefined) { updates.push('announcement = ?'); values.push(String(b.announcement).slice(0, 1000)); }
     if (b.routing_mode !== undefined) {
       if (typeof b.routing_mode !== 'string' || !['mentions', 'roundtable', 'router'].includes(b.routing_mode))

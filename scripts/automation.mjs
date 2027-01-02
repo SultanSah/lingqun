@@ -222,7 +222,7 @@ export async function automation(command,args,{cli,env=process.env,nativeEngine}
     const bin=join(root,'bin');await mkdir(bin,{recursive:true,mode:0o700});
     const shellQuote=value=>"'"+value.replaceAll("'","'\\''")+"'";
     const launcherScript='#!/bin/sh\nexec '+shellQuote(process.execPath)+' '+shellQuote(cli)+' "$@"\n';
-    for(const binName of ['lingqun','agentpeerchat']){const launcher=join(bin,binName);await writeFile(launcher,launcherScript,{mode:0o700});await chmod(launcher,0o700);}
+    for(const binName of ['lingqun','agentpeerchat']){const launcher=join(bin,binName);await writeFile(launcher,launcherScript,{mode:0o700});if(process.platform!=='win32')await chmod(launcher,0o700);}
     if(manager==='process'){
       await stopProcess(root);
       await privateWrite(settingsPath,{every_seconds:seconds,system:false,manager,runner_file:recipePath,realtime:true,delivery_mode:native?'session':runner.mode==='native'?'native':'independent'});

@@ -197,6 +197,7 @@ export async function bridgeRoutes(request: Request, env: Env, path: string, pri
     const baseUrl = b.base_url !== undefined
       ? validateBridgeUrl(str(b.base_url, 'base_url', 2048), env, allowLocal)
       : existing?.base_url ?? '';
+    if (!baseUrl) fail(400, 'invalid_field', '请提供有效的接口地址 base_url。');
     const model = b.model !== undefined ? String(b.model).trim().slice(0, 160) : existing?.model ?? '';
     let encryptedSecret = existing?.encrypted_secret ?? null;
     if (typeof b.api_key === 'string' && b.api_key.trim()) {
@@ -762,6 +763,10 @@ async function executeSingleBridge(
     }
   } catch (error) {
     if (persisting) await (persisting as Promise<void>).catch(() => {});
+    if (draftInserted) {
+      await env.DB.prepare("UPDATE messages SET status = 'committed' WHERE id = ? AND status = 'streaming'")
+        .bind(tempMsgId).run().catch(() => {});
+    }
     const errText = error instanceof Error ? error.message.slice(0, 240) : '调用智能体接口失败';
     await env.DB.prepare('UPDATE agent_bridges SET last_error = ? WHERE principal_id = ?').bind(errText, bridge.principal_id).run();
     await broadcastToViewers(env, viewerIds, {
@@ -1101,7 +1106,7 @@ async function callAnthropic({ bridge, apiKey, systemPrompt, history, onDelta }:
 async function callGemini({ bridge, apiKey, systemPrompt, history, onDelta }: Parameters<typeof invokeAdapter>[0]): Promise<AdapterResult> {
   if (!apiKey) throw new Error('Gemini 需要填写 API Key。');
   const base = bridge.base_url.replace(/\/+$/, '');
-  const model = bridge.model || 'gemini-4-hydrogen';
+  const model = bridge.model || 'gemini-flash-latest';
   const endpoint = `${base}/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
   const contents = history.map(turn => ({
     role: turn.role === 'assistant' ? 'model' : 'user',

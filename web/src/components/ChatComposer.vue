@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import type { AttachmentRef, Message, Principal, Thread } from '../types';
 import { uploadAttachment } from '../api';
 import { formatFileSize } from '../utils';
@@ -41,7 +41,26 @@ const imageInputRef = ref<HTMLInputElement | null>(null);
 
 let speechRecognition: { start(): void; stop(): void } | null = null;
 
+function stopVoiceIfActive() {
+  if (recording.value && speechRecognition) {
+    try { speechRecognition.stop(); } catch { /* ignore */ }
+  }
+  recording.value = false;
+  speechRecognition = null;
+}
+
+function closeFloatingPopovers() {
+  showEmoji.value = false;
+}
+
+onMounted(() => window.addEventListener('click', closeFloatingPopovers));
+onUnmounted(() => {
+  window.removeEventListener('click', closeFloatingPopovers);
+  stopVoiceIfActive();
+});
+
 watch(() => props.thread.id, () => {
+  stopVoiceIfActive();
   text.value = props.thread.draft_text || '';
   selectedMentions.value = [];
   attachments.value = [];
@@ -283,6 +302,7 @@ defineExpose({ handleFiles, focus: () => textareaRef.value?.focus() });
     <!-- Emoji Picker -->
     <div
       v-if="showEmoji"
+      @click.stop
       class="absolute bottom-full left-3 mb-2 p-2.5 rounded-2xl bg-[var(--wx-surface)] shadow-[var(--wx-shadow-float)] border border-[var(--wx-border)] wx-modal-in grid grid-cols-8 gap-1 z-30"
     >
       <button
@@ -298,7 +318,7 @@ defineExpose({ handleFiles, focus: () => textareaRef.value?.focus() });
 
     <!-- Toolbar Row (WeChat Classic Top Icons, Refined Wells) -->
     <div class="h-10.5 px-3 sm:px-4 flex items-center gap-1 text-[var(--wx-ink-secondary)]">
-      <button type="button" @click="showEmoji = !showEmoji" title="表情" class="p-1.5 rounded-lg hover:bg-black/[0.055] dark:hover:bg-white/[0.08] hover:text-[var(--wx-ink)] transition cursor-pointer">
+      <button type="button" @click.stop="showEmoji = !showEmoji" title="表情" class="p-1.5 rounded-lg hover:bg-black/[0.055] dark:hover:bg-white/[0.08] hover:text-[var(--wx-ink)] transition cursor-pointer">
         <Smile class="w-[18px] h-[18px]" />
       </button>
       <button type="button" @click="imageInputRef?.click()" title="发送图片（也可直接 Ctrl+V 粘贴截图）" class="p-1.5 rounded-lg hover:bg-black/[0.055] dark:hover:bg-white/[0.08] hover:text-[var(--wx-ink)] transition cursor-pointer">
